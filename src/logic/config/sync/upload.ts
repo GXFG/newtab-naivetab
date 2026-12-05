@@ -30,7 +30,7 @@ import {
   KEYBOARD_NAME_MAX_LENGTH,
 } from '@/logic/keyboard/keyboard-constants'
 import { defaultUploadStatusItem } from '@/logic/config/defaults'
-import { log } from '@/logic/utils/common'
+import { log, truncateChars } from '@/logic/utils/common'
 import { gaProxy } from '@/logic/utils/gtag'
 import { localConfig, localState } from '@/logic/config/state'
 import {
@@ -91,8 +91,10 @@ export const getUploadConfigData = (field: ConfigField) => {
         url = url.slice(0, KEYBOARD_URL_MAX_LENGTH)
       }
       let name = (item.name || '').trim()
+      // 用 length（码元）判、用 truncateChars（码点）截：码元数恒 ≥ 码点数，
+      // 所以超限判断只可能多触发、不会漏截，未超时直接跳过也绝不会漏
       if (name.length > KEYBOARD_NAME_MAX_LENGTH) {
-        name = name.slice(0, KEYBOARD_NAME_MAX_LENGTH)
+        name = truncateChars(name, KEYBOARD_NAME_MAX_LENGTH)
       }
       const next: { url: string; name?: string } = { url }
       if (name.length > 0) next.name = name

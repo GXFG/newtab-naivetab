@@ -114,6 +114,10 @@ interface BookmarkItem {
 用于 source=1 键位绑定模式下的可视化书签绑定管理。用户通过键盘预览点击键帽选择待编辑键位，在表单区编辑 URL/名称或选择浏览器书签：
 
 > **URL 输入无 `maxlength` 限制**：source=1 的数据存储在浏览器原生书签中，不受 `chrome.storage.sync` 单 key 8KB 限制。这与 source=2 的 `BaseNaiveBookmarkManager` 不同（后者 URL 受 `KEYBOARD_URL_MAX_LENGTH=200` 限制，因为数据需云同步到 storage.sync）。
+>
+> **名称上限两种数据源共用 `KEYBOARD_NAME_MAX_LENGTH=20`，读、写、显示三处都收敛**：source=2 的 `getCurrKeymapName` / `setCurrKeymapName` 都过 `clampName`（`maxlength` 只管敲入字数，管不住已存在的值与显示值），上传前再兜一层；source=1 同样走 `clampName`，输入框显示与写回书签标题都是 20。键帽与新标签键盘的 `title` 仍展示书签原始标题——那是「这条书签本身叫什么」，截断反而丢信息。
+>
+> 20 是「可读性 vs 同步配额」的折中，不是算出来恰好不超的值：104 键全绑时名称本身约 6.2KB，而上传判的是**压缩后**的 `finalBytes`（`SYNC_SIZE_LIMIT=8000`），URL 与 JSON 开销另计；超限由上传前拦截并保留本地数据。
 
 | 方法 | 作用 |
 |------|------|
@@ -122,7 +126,7 @@ interface BookmarkItem {
 | `onSelectBookmark(payload)` | 绑定书签到选中键位 |
 | `onUnbind()` | 解绑选中键位的书签 |
 | `onHandleSetUrl(value)` | 编辑 URL（去空格、触发防抖同步） |
-| `onHandleSetName(value)` | 编辑名称（截断长度、触发防抖同步） |
+| `onHandleSetName(value)` | 编辑名称（收敛到 20 字后写回书签标题、触发防抖同步） |
 | `syncBookmark()` | 同步 Chrome 书签（区分新建/更新/删除） |
 | `scheduleDebouncedSync()` | 防抖同步入口（仅 popup 场景生效） |
 | `onHandleInputBlur()` | 失焦立即同步，清除待执行的防抖 timer |
@@ -251,7 +255,7 @@ newtab 页面额外维护一份 `localStorage` 缓存：模块加载时同步读
 
 ### 上传（本地 → 云端）
 
-防抖自动上传（2s delay, 5s maxWait），详见 [storage.md](../architecture/storage.md#防抖写入机制)。
+防抖自动上传（2s delay, 5s maxWait），详见 [storage.md](../architecture/storage.md#防抖写入)。
 
 强制同步：`flushConfigSync(field)` — 跳过防抖，popup 场景用。
 
@@ -309,7 +313,8 @@ handleBookmarkShortcutKeydown(key: string, _tabId: number): void
 | Firefox vs Chrome 根节点结构差异 | `isFirefox ? root[1] : root[0]` 处理不同根索引 |
 | favicon URL 无效 | `try/catch` 返回空字符串，`console.warn` |
 | keymap 中 URL 为空 | 上传时跳过；`getKeycapUrl` 返回 `''`；`openPage` 提前返回 |
-| URL/名称过长 | UI 输入时截断（`KEYBOARD_URL_MAX_LENGTH`），`getUploadConfigData` 兜底截断 |
+| URL/名称过长 | 名称两种数据源都收敛到 20（见上）；URL 仅 source=2 受 `KEYBOARD_URL_MAX_LENGTH=200` 限制 |
+| 名称长于键帽可见宽度 | 键帽是单行 `text-overflow: ellipsis`（默认字号下约 4 个汉字），全名通过 `title` 悬停提示查看 |
 | 同步配额超限（8KB） | 上传拦截，显示错误，本地数据保留 |
 | 同步写入频率接近限制（80/120 每分钟） | 显示警告 |
 | 云端数据解析失败 | 回退到普通 `JSON.parse` 兼容旧格式；仍失败则跳过 |

@@ -1,5 +1,5 @@
 /**
- * 通用工具函数 — log / sleep / createTab / padUrlHttps。
+ * 通用工具函数 — log / sleep / createTab / padUrlHttps / truncateChars。
  */
 const logStyles = [
   'padding: 4px 8px',
@@ -30,3 +30,10 @@ export const createTab = (url: string, active = true) => {
 
 export const padUrlHttps = (url: string) =>
   url.includes('//') ? url : `https://${url}`
+
+/** 按 Unicode 码点截断：直接 slice 会把 emoji 的代理对劈成半个字符 */
+export const truncateChars = (str: string, maxChars: number) => {
+  // 码点数 <= length，未超长时直接返回，省掉数组分配
+  if (str.length <= maxChars) return str
+  return Array.from(str).slice(0, maxChars).join('')
+}

@@ -65,7 +65,10 @@ export const KEYCAP_ACTIVE_DURATION = 80
 
 // keyboard 书签 URL / name 的最大字符数限制
 export const KEYBOARD_URL_MAX_LENGTH = 200
-export const KEYBOARD_NAME_MAX_LENGTH = 10
+// 名称上限 20 是「可读性 vs 云同步配额」的折中，不是算出来恰好不超的值：
+// 104 键全绑时名称本身约 6.2KB，而 upload 判的是压缩后的 finalBytes（SYNC_SIZE_LIMIT=8000），
+// URL 与 JSON 开销另计；超限由上传拦截、本地保留。
+export const KEYBOARD_NAME_MAX_LENGTH = 20
 
 // UI 选择器选项 → 已迁移至 ./keyboard-options
 export {

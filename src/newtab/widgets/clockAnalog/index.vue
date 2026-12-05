@@ -1,185 +1,78 @@
 <script setup lang="ts">
-import { addVisibilityTask, addTimerTask, removeTimerTask } from '@/logic/task'
+/**
+ * clockAnalog 宿主：推进时间、维护回绕动画、把配置解析成契约（配色 + 几何，越界值在这里钳制）。
+ * 「表盘长什么样」在 ClockDial.vue，两者靠 types.ts 连接。
+ */
 import { localConfig, localState } from '@/logic/config/state'
-import { getIsWidgetRender, getStyleField } from '@/logic/store/style'
+import { getStyleField } from '@/logic/store/style'
 import WidgetWrap from '../WidgetWrap.vue'
-import { WIDGET_CODE } from './config'
+import {
+  NUMBER_SCALE_FONT_SIZE,
+  NUMBER_SCALE_RADIUS,
+  WIDGET_CODE,
+  WIDGET_CONFIG,
+} from './config'
+import ClockDial from './ClockDial.vue'
+import { useClockHands } from './useClockHands'
+import type { TClockColorField } from './config'
+import type { AnalogNumberScale, AnalogPalette } from './types'
 
 const customWidth = getStyleField(WIDGET_CODE, 'width', 'vmin')
-const numberScaleFontFamily = computed(
-  () => localConfig.clockAnalog.numberScaleFontFamily,
-)
-const numberScaleFontSize = getStyleField(
-  WIDGET_CODE,
-  'numberScaleFontSize',
-  'px',
-)
-const numberScaleFontColor = computed(() => {
-  const colors = localConfig.clockAnalog.numberScaleFontColor
-  return Array.isArray(colors)
-    ? colors[localState.value.currAppearanceCode]
-    : colors
+
+const { hands, handTransition } = useClockHands(WIDGET_CODE)
+
+/** 把配置值钳到区间内；非有限数（NaN / 字符串）退回出厂值，避免 SVG 属性变成 NaN */
+const clampNumber = (
+  value: number,
+  range: { min: number; max: number },
+  fallback: number,
+) =>
+  Number.isFinite(value)
+    ? Math.min(range.max, Math.max(range.min, value))
+    : fallback
+
+/**
+ * 颜色是 `[浅色, 深色]`，取当前主题那一档。两种兜底对应真实可达的脏数据：
+ * 非数组原样返回（存档被手改成字符串，否则 `[code]` 会退化成取字符）；
+ * 缺当前档退回另一档（半截导入，否则 undefined 进 SVG，parseColor 兜不住）。
+ */
+const resolvedColor = (field: TClockColorField) => {
+  const value = localConfig.clockAnalog[field]
+  if (!Array.isArray(value)) return value
+  return value[localState.value.currAppearanceCode] ?? value[0]
+}
+
+const palette = computed<AnalogPalette>(() => ({
+  dial: resolvedColor('dialColor'),
+  mark: resolvedColor('markColor'),
+  hand: resolvedColor('handColor'),
+  second: resolvedColor('secondColor'),
+  text: resolvedColor('numberScaleFontColor'),
+}))
+
+/** 数字刻度：颜色在 palette.text 里，这里只传形态与几何 */
+const numberScale = computed<AnalogNumberScale>(() => {
+  const { numberScaleRadius, numberScaleFontSize } = localConfig.clockAnalog
+  return {
+    mode: localConfig.clockAnalog.numberScaleMode,
+    // 云端/导入的配置可能越界，钳到与滑块同一组区间；非数值退回出厂值
+    radiusPercent: clampNumber(
+      numberScaleRadius,
+      NUMBER_SCALE_RADIUS,
+      WIDGET_CONFIG.numberScaleRadius,
+    ),
+    fontSize: clampNumber(
+      numberScaleFontSize,
+      NUMBER_SCALE_FONT_SIZE,
+      WIDGET_CONFIG.numberScaleFontSize,
+    ),
+    fontFamily: localConfig.clockAnalog.numberScaleFontFamily,
+  }
 })
-const hourDeg = computed(() => `${state.hourDeg}deg`)
-const minuteDeg = computed(() => `${state.minuteDeg}deg`)
-const secondDeg = computed(() => `${state.secondDeg}deg`)
 
 const clockAnalogStyle = computed(() => ({
   '--nt-ca-custom-width': customWidth.value,
-  '--nt-ca-number-scale-font-family': numberScaleFontFamily.value,
-  '--nt-ca-number-scale-font-size': numberScaleFontSize.value,
-  '--nt-ca-number-scale-font-color': numberScaleFontColor.value,
-  '--nt-ca-hour-deg': hourDeg.value,
-  '--nt-ca-minute-deg': minuteDeg.value,
-  '--nt-ca-second-deg': secondDeg.value,
 }))
-
-const isRender = getIsWidgetRender(WIDGET_CODE)
-
-const currTheme = computed(() => localState.value.currAppearanceLabel)
-const showNumberScale = computed(() => localConfig.clockAnalog.showNumberScale)
-
-const state = reactive({
-  isAnimationEnable: true,
-  isHourAnimationEnable: true,
-  isMinuteAnimationEnable: true,
-  isSecondAnimationEnable: true,
-  isClockVisible: false,
-  hourDeg: 0,
-  minuteDeg: 0,
-  secondDeg: 0,
-})
-
-const imageLoadComplete = (url: string) => {
-  return new Promise((resolve) => {
-    const imgEle = new Image()
-    imgEle.src = url
-    imgEle.onload = () => {
-      resolve(true)
-    }
-    imgEle.onerror = () => {
-      resolve(true)
-    }
-  })
-}
-
-const getClockImageUrl = (
-  type: 'background' | 'marker' | 'hour' | 'minute' | 'second',
-) => {
-  return `/assets/img/clock/${currTheme.value}/${type}.png`
-}
-
-const initClockImage = async () => {
-  const url = getClockImageUrl('background')
-  await imageLoadComplete(url)
-  state.isClockVisible = true
-}
-
-initClockImage()
-
-const DISABLE_ANIMATION_DELAY_TIME = 350 // 需要大于动画执行时间300ms .clock__base--animation
-const ENABLE_ANIMATION_DELAY_TIME = 500
-
-const updateTime = () => {
-  const date = new Date()
-  const h = date.getHours()
-  const m = date.getMinutes()
-  const s = date.getSeconds()
-
-  // 只在值变化时更新状态，减少不必要的渲染
-  const newSecondDeg = s * 6
-  const newMinuteDeg = m * 6
-  const newHourDeg = h * 30 + m * 0.5
-
-  if (state.secondDeg !== newSecondDeg) {
-    state.secondDeg = newSecondDeg
-  }
-  if (state.minuteDeg !== newMinuteDeg) {
-    state.minuteDeg = newMinuteDeg
-  }
-  if (state.hourDeg !== newHourDeg) {
-    state.hourDeg = newHourDeg
-  }
-
-  // 特殊情况处理：当秒针到达60秒时
-  if (s === 0) {
-    handleFullRotation(m)
-  }
-}
-
-// 处理指针完成一圈的特殊动画效果
-const handleFullRotation = (m: number) => {
-  // 秒针完成一圈
-  state.secondDeg = 360
-  setTimeout(() => {
-    state.isSecondAnimationEnable = false
-    state.secondDeg = 0
-  }, DISABLE_ANIMATION_DELAY_TIME)
-  setTimeout(() => {
-    state.isSecondAnimationEnable = true
-  }, ENABLE_ANIMATION_DELAY_TIME)
-
-  // 分钟为0时，分针也完成一圈
-  if (m === 0) {
-    state.minuteDeg = 360
-    setTimeout(() => {
-      state.isMinuteAnimationEnable = false
-      state.minuteDeg = 0
-    }, DISABLE_ANIMATION_DELAY_TIME)
-    setTimeout(() => {
-      state.isMinuteAnimationEnable = true
-    }, ENABLE_ANIMATION_DELAY_TIME)
-
-    // 小时为0时，时针也完成一圈
-    const h = new Date().getHours()
-    if (h === 0) {
-      state.hourDeg = 360
-      setTimeout(() => {
-        state.isHourAnimationEnable = false
-        state.hourDeg = 0
-      }, DISABLE_ANIMATION_DELAY_TIME)
-      setTimeout(() => {
-        state.isHourAnimationEnable = true
-      }, ENABLE_ANIMATION_DELAY_TIME)
-    }
-  }
-}
-
-const getNumberPosition = (num: number) => {
-  const angle = num * 30 * (Math.PI / 180) // 转弧度
-  const radiusPercent = localConfig.clockAnalog.numberScaleRadius
-  const center = 50 // 圆心在 50%, 50%
-  const r = (radiusPercent / 100) * 50
-  const x = center + r * Math.sin(angle)
-  const y = center - r * Math.cos(angle)
-  return {
-    left: `${x}%`,
-    top: `${y}%`,
-  }
-}
-
-watch(
-  isRender,
-  (value) => {
-    if (!value) {
-      removeTimerTask(WIDGET_CODE)
-      return
-    }
-    addTimerTask(WIDGET_CODE, updateTime)
-  },
-  { immediate: true },
-)
-
-// page切换后台时隐藏动画，避免后续页面切换至前天时指针动画执行过多
-addVisibilityTask(WIDGET_CODE, (hidden) => {
-  if (hidden) {
-    state.isAnimationEnable = false
-  } else {
-    setTimeout(() => {
-      state.isAnimationEnable = true
-    }, ENABLE_ANIMATION_DELAY_TIME)
-  }
-})
 </script>
 
 <template>
@@ -188,118 +81,37 @@ addVisibilityTask(WIDGET_CODE, (hidden) => {
       class="clockAnalog__container"
       :style="clockAnalogStyle"
     >
-      <div
-        v-show="state.isClockVisible"
-        class="container__clock"
-        :style="`background-image: url(/assets/img/clock/${currTheme}/background.png);`"
-      >
-        <div
-          class="clock__base clock__base--animation"
-          :style="`background-image: url(/assets/img/clock/${currTheme}/marker.png);`"
+      <div class="clockAnalog__dial-wrap">
+        <ClockDial
+          :hands="hands"
+          :hand-transition="handTransition"
+          :palette="palette"
+          :show-second-hand="localConfig.clockAnalog.showSecondHand"
+          :number-scale="numberScale"
+          :tick-density="localConfig.clockAnalog.tickDensity"
+          :case-style="localConfig.clockAnalog.caseStyle"
+          :case-finish="localConfig.clockAnalog.caseFinish"
+          :bezel-pattern="localConfig.clockAnalog.bezelPattern"
+          :show-bezel="localConfig.clockAnalog.showBezel"
+          :bezel-width="localConfig.clockAnalog.bezelWidth"
         />
-        <div
-          class="clock__base clock__hour"
-          :class="{
-            'clock__base--animation':
-              state.isAnimationEnable && state.isHourAnimationEnable,
-          }"
-          :style="`background-image: url(/assets/img/clock/${currTheme}/hour.png);`"
-        />
-        <div
-          class="clock__base clock__minute"
-          :class="{
-            'clock__base--animation':
-              state.isAnimationEnable && state.isMinuteAnimationEnable,
-          }"
-          :style="`background-image: url(/assets/img/clock/${currTheme}/minute.png);`"
-        />
-        <div
-          class="clock__base clock__second"
-          :class="{
-            'clock__base--animation':
-              state.isAnimationEnable && state.isSecondAnimationEnable,
-          }"
-          :style="`background-image: url(/assets/img/clock/${currTheme}/second.png);`"
-        />
-
-        <!-- 数字刻度 -->
-        <div
-          v-if="showNumberScale"
-          class="clock__number-scale"
-        >
-          <div
-            v-for="num in 12"
-            :key="num"
-            class="number-scale__item"
-            :style="getNumberPosition(num)"
-          >
-            <span>{{ num }}</span>
-          </div>
-        </div>
       </div>
     </div>
   </WidgetWrap>
 </template>
 
 <style>
-/* https://cssanimation.rocks/clocks/ */
 #clockAnalog {
   user-select: none;
   .clockAnalog__container {
     z-index: var(--nt-z-index);
     position: absolute;
     text-align: center;
-    .container__clock {
+
+    .clockAnalog__dial-wrap {
       position: relative;
       height: var(--nt-ca-custom-width);
       width: var(--nt-ca-custom-width);
-      background-size: 100%;
-      .clock__base {
-        position: absolute;
-        top: 0;
-        left: 0;
-        height: var(--nt-ca-custom-width);
-        width: var(--nt-ca-custom-width);
-        border-radius: 50%;
-        background-size: 100%;
-      }
-      .clock__base--animation {
-        transition: transform 0.3s cubic-bezier(0.4, 2.08, 0.55, 0.44);
-      }
-      .clock__hour {
-        transform: rotateZ(var(--nt-ca-hour-deg));
-      }
-      .clock__minute {
-        transform: rotateZ(var(--nt-ca-minute-deg));
-      }
-      .clock__second {
-        transform: rotateZ(var(--nt-ca-second-deg));
-      }
-
-      .clock__number-scale {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        font-weight: 500;
-
-        .number-scale__item {
-          position: absolute;
-
-          span {
-            display: block;
-            text-align: center;
-            font-family: var(--nt-ca-number-scale-font-family);
-            font-size: var(--nt-ca-number-scale-font-size);
-            color: var(--nt-ca-number-scale-font-color);
-            font-weight: 600;
-            line-height: 1;
-            min-width: 1.5em;
-            transform: translate(-50%, -50%);
-          }
-        }
-      }
     }
   }
 }

@@ -40,6 +40,7 @@ pnpm check:icons         # 校验产物与常量表一致（只在内存生成�
 | [coding-principles.md](.claude/rules/coding-principles.md) | 编码行为准则（思考优先、**库优先**、简单至上、手术式改动、目标驱动） |
 | [communication.md](.claude/rules/communication.md) | 中文输出、不猜测、先给方案 |
 | [documentation-sync.md](.claude/rules/documentation-sync.md) | 代码改动后主动同步文档 |
+| [comments.md](.claude/rules/comments.md) | 注释写意图、关键逻辑与背景，不复述代码 |
 | [no-hardcode.md](.claude/rules/no-hardcode.md) | 禁止硬编码图标（ICONS）和文本（i18n） |
 | [workflow.md](.claude/rules/workflow.md) | **改动半径**、**问题分析前置**、基线先行、新增行为先有失败用例、检查失败不绕过；不启动 dev server、不改版本号 |
 | [pitfalls.md](.claude/rules/pitfalls.md) | 踩坑索引 → [CSS](.claude/rules/pitfalls-css.md) / [Vue](.claude/rules/pitfalls-vue.md) / [配置](.claude/rules/pitfalls-config.md) / [快捷键](.claude/rules/pitfalls-keyboard.md) / [后台](.claude/rules/pitfalls-background.md) |

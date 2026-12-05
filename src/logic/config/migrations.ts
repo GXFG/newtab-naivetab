@@ -301,4 +301,24 @@ export const MIGRATION_STEPS: MigrationStep[] = [
       config.calendar.isAlmanacVisible = defaults.calendar.isAlmanacVisible
     },
   },
+  {
+    version: '2.7.3',
+    summary:
+      '模拟时钟：数字刻度字号换单位、显示开关改为形态枚举、默认字体换成系统栈',
+    apply({ config }) {
+      const fontSize = config.clockAnalog.numberScaleFontSize
+      if (typeof fontSize === 'number') {
+        const next = Math.round(fontSize * (100 / 150))
+        config.clockAnalog.numberScaleFontSize = Math.min(10, Math.max(4, next))
+      }
+      const section = config.clockAnalog as unknown as Record<string, unknown>
+      if (typeof section.showNumberScale === 'boolean') {
+        section.numberScaleMode = section.showNumberScale ? 'arabic' : 'none'
+        delete section.showNumberScale
+      }
+      if (section.numberScaleFontFamily === 'Arial') {
+        section.numberScaleFontFamily = 'system'
+      }
+    },
+  },
 ]

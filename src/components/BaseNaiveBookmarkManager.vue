@@ -11,6 +11,7 @@ import { customPrimaryColor, colorMixWithAlpha } from '@/logic/store/style'
 import { useKeyboardStyle } from '@/composables/useKeyboardStyle'
 import { useKeycapDrag } from '@/composables/useKeycapDrag'
 import { requestPermission } from '@/logic/utils/permission'
+import { truncateChars } from '@/logic/utils/common'
 import {
   getBookmarkConfigName,
   getBookmarkConfigUrl,
@@ -127,12 +128,20 @@ const setCurrKeymapUrl = (v: string) => {
     entry.url = v.replaceAll(' ', '')
   }
 }
-const getCurrKeymapName = () => currKeymapEntry.value?.name ?? ''
+/**
+ * 名称在读、写两端都收敛到 `KEYBOARD_NAME_MAX_LENGTH`（与 source=1 的 `clampName` 对称）。
+ * 只靠输入框 maxlength 不够：它管的是「敲进去的字数」，显示与写回的值不会被它改，
+ * 于是手改/导入的 30 字名称会先显示 30 字、一编辑跳成 20 字。
+ */
+const clampName = (name: string) =>
+  truncateChars(name ?? '', KEYBOARD_NAME_MAX_LENGTH)
+
+const getCurrKeymapName = () => clampName(currKeymapEntry.value?.name ?? '')
 const setCurrKeymapName = (v: string) => {
   if (bookmarkState.keyCode) {
     ensureKeymapEntry(bookmarkState.keyCode)
     const entry = localConfig.keyboardBookmark.keymap[bookmarkState.keyCode]
-    entry.name = (v ?? '').trim()
+    entry.name = clampName((v ?? '').trim())
   }
 }
 
@@ -142,6 +151,14 @@ const getKeycapName = (code: string) => getBookmarkConfigName(code)
 const getKeycapIconSrc = (code: string) => {
   const url = getBookmarkConfigUrl(code)
   return url ? getFaviconFromUrl(url) : ''
+}
+
+// 键帽只能显示约 4 个汉字，全名靠 tooltip（与 BaseSystemBookmarkManager 格式一致）
+const getKeycapTitle = (code: string) => {
+  const name = getKeycapName(code)
+  if (!name) return ''
+  const url = getBookmarkConfigUrl(code)
+  return url ? `${name} · ${url}` : name
 }
 
 // ── 书签选择器 ───────────────────────────────────────────────────────────
@@ -156,7 +173,7 @@ const onSelectBookmark = (payload: { title: string; url?: string }) => {
   ensureKeymapEntry(bookmarkState.keyCode)
   const entry = localConfig.keyboardBookmark.keymap[bookmarkState.keyCode]
   entry.url = (payload.url || '').slice(0, KEYBOARD_URL_MAX_LENGTH)
-  entry.name = (payload.title || '').slice(0, KEYBOARD_NAME_MAX_LENGTH)
+  entry.name = clampName(payload.title || '')
   bookmarkState.isBookmarkModalVisible = false
 }
 
@@ -318,6 +335,7 @@ const onHandleInputBlur = () => {
               :show-favicon="isFaviconVisible"
               :show-tactile-bumps="isTactileBumpsVisible"
               :style="[keycapCssVars, getEmphasisStyle(code)]"
+              :title="getKeycapTitle(code)"
               @click="selectKey(code)"
             />
           </div>
@@ -489,7 +507,7 @@ const onHandleInputBlur = () => {
 
     .form__field--name {
       flex: 0 0 auto;
-      width: 140px;
+      width: 180px;
     }
 
     .form__field--actions {

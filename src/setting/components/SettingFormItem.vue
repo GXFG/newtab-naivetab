@@ -239,8 +239,12 @@ const warnings = computed(() => {
   gap: var(--space-2);
   min-width: 0;
   min-height: 28px;
-  :deep(.reka-popover__trigger) {
-    flex-shrink: 0;
-  }
+}
+
+/* NTPopover 的 trigger 是 control 的直接 flex 子项，必须禁止收缩，否则 20px 色片
+   会被压窄、溢出到相邻控件。:deep() 只能写在顶层——嵌进 .form-item__control 会编译成
+   `.form-item__control [data-v-x] .reka-popover__trigger`，永远匹配不到。 */
+.form-item__control :deep(.reka-popover__trigger) {
+  flex-shrink: 0;
 }
 </style>

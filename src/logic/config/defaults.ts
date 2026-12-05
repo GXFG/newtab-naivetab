@@ -217,7 +217,7 @@ export const KEYBOARD_COMMON_CONFIG = {
   isPlateVisible: true,
   platePadding: 3,
   plateBorderRadius: 5,
-  plateColor: ['rgba(80, 80, 80, 0.7)', 'rgba(119, 119, 119, 0.5)'],
+  plateColor: ['rgba(145, 145, 145, 1)', 'rgba(75, 75, 75, 1)'],
   isCapKeyVisible: true,
   keycapKeyFontFamily: 'OpenCherry',
   keycapKeyFontSize: 12,

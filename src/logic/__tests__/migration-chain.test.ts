@@ -153,8 +153,8 @@ describe('runMigrations 版本门限', () => {
       '2.6.1',
       APP_VERSION,
     )
-    // 2.6.1 → 当前版本：只剩 2.6.2 与 2.7.0
-    expect(applied).toEqual(['2.6.2', '2.7.0'])
+    // 2.6.1 → 当前版本：只剩 2.6.2、2.7.0 与 2.7.3
+    expect(applied).toEqual(['2.6.2', '2.7.0', '2.7.3'])
   })
 
   it('已是最新版本时零步骤（幂等）', () => {
@@ -193,6 +193,139 @@ describe('runMigrations 版本门限', () => {
 /** 先归一（改名可能因新键已存在而跳过，必须对原始数据做），再补默认骨架 */
 const prepare = (data: ConfigDraft) =>
   seed(normalizeStructure(structuredClone(data)))
+
+describe('2.7.3 模拟时钟配置迁移', () => {
+  it('数字字号旧值按 150px 基准折算成 viewBox 单位', () => {
+    const config = seed({ clockAnalog: { numberScaleFontSize: 12 } })
+    runMigrations(
+      { mode: 'upgrade', config, defaults: defaultConfig, host: noopHost() },
+      '2.7.2',
+      '2.7.3',
+    )
+    // 12px ÷ 150px × 100 ≈ 8（占表盘直径的 8%）
+    expect(config.clockAnalog.numberScaleFontSize).toBe(8)
+  })
+
+  it('自定义的极端值被钳在 4~10', () => {
+    const tiny = seed({ clockAnalog: { numberScaleFontSize: 1 } })
+    runMigrations(
+      {
+        mode: 'upgrade',
+        config: tiny,
+        defaults: defaultConfig,
+        host: noopHost(),
+      },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(tiny.clockAnalog.numberScaleFontSize).toBe(4)
+
+    const huge = seed({ clockAnalog: { numberScaleFontSize: 900 } })
+    runMigrations(
+      {
+        mode: 'upgrade',
+        config: huge,
+        defaults: defaultConfig,
+        host: noopHost(),
+      },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(huge.clockAnalog.numberScaleFontSize).toBe(10)
+  })
+
+  /** 刻意不迁移：旧值按容器半宽 50、新值按刻度内缘 35，硬折算会把数字压到刻度上 */
+  it('numberScaleRadius 原样保留', () => {
+    const config = seed({ clockAnalog: { numberScaleRadius: 88 } })
+    runMigrations(
+      { mode: 'upgrade', config, defaults: defaultConfig, host: noopHost() },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(config.clockAnalog.numberScaleRadius).toBe(88)
+  })
+
+  it('showNumberScale 开关转成 numberScaleMode 枚举并清除旧字段', () => {
+    const enabled = seed({ clockAnalog: { showNumberScale: true } })
+    runMigrations(
+      {
+        mode: 'upgrade',
+        config: enabled,
+        defaults: defaultConfig,
+        host: noopHost(),
+      },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(enabled.clockAnalog.numberScaleMode).toBe('arabic')
+    expect('showNumberScale' in enabled.clockAnalog).toBe(false)
+
+    const disabled = seed({ clockAnalog: { showNumberScale: false } })
+    runMigrations(
+      {
+        mode: 'upgrade',
+        config: disabled,
+        defaults: defaultConfig,
+        host: noopHost(),
+      },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(disabled.clockAnalog.numberScaleMode).toBe('none')
+  })
+
+  it('字体默认值 Arial 升级为 system，用户自选字体不动', () => {
+    const legacy = seed({ clockAnalog: { numberScaleFontFamily: 'Arial' } })
+    runMigrations(
+      {
+        mode: 'upgrade',
+        config: legacy,
+        defaults: defaultConfig,
+        host: noopHost(),
+      },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(legacy.clockAnalog.numberScaleFontFamily).toBe('system')
+
+    const custom = seed({ clockAnalog: { numberScaleFontFamily: 'Georgia' } })
+    runMigrations(
+      {
+        mode: 'upgrade',
+        config: custom,
+        defaults: defaultConfig,
+        host: noopHost(),
+      },
+      '2.7.2',
+      '2.7.3',
+    )
+    expect(custom.clockAnalog.numberScaleFontFamily).toBe('Georgia')
+  })
+
+  /**
+   * 冒烟：2.7.2 存档里真实存在的三个旧字段一起走一遍。
+   * 表圈字段不在断言里——它们是 2.7.3 才引入的，旧存档不可能有（见 migrations.ts）。
+   */
+  it('2.7.2 完整旧结构一次升级：字号/开关/字体三项全部生效', () => {
+    const config = seed({
+      clockAnalog: {
+        numberScaleFontSize: 10.5, // 旧语义：150px 表盘上的屏幕像素
+        showNumberScale: true,
+        numberScaleFontFamily: 'Arial',
+      },
+    })
+    runMigrations(
+      { mode: 'upgrade', config, defaults: defaultConfig, host: noopHost() },
+      '2.7.2',
+      '2.7.3',
+    )
+
+    expect(config.clockAnalog.numberScaleFontSize).toBe(7) // 10.5 × 100/150
+    expect(config.clockAnalog.numberScaleMode).toBe('arabic')
+    expect('showNumberScale' in config.clockAnalog).toBe(false)
+    expect(config.clockAnalog.numberScaleFontFamily).toBe('system')
+  })
+})
 
 describe('import 与 upgrade 结果一致', () => {
   it.each(LEGACY_FIXTURES)('$name', ({ data, version }) => {

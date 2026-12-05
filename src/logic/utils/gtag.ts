@@ -25,10 +25,9 @@
  * ## 用户控制
  * - gaProxy 和 gaReportError 通过 chrome.storage.local 读取 isGaEnabled（key: `ga-enabled`）
  * - 默认值为 true（向后兼容），用户在「通用设置 → 数据管理」中可关闭
- * - 不使用 localConfig（依赖 useStorageLocal → localStorage，SW 上下文不可用）
+ * - 不使用 localConfig（依赖 useStorageLocal → localStorage，SW 上下文不可用）；
+ *   写入方是 setting/panes/general/index.vue 的 watch
  */
-// 不使用 localConfig（它依赖 useStorageLocal → localStorage，SW 上下文不可用）。
-// 改为从 chrome.storage.local 读取，由 setting/panes/general/index.vue watch 同步写入。
 const GA_ENABLED_KEY = 'ga-enabled'
 
 const checkIsGaDisabled = async (): Promise<boolean> => {

@@ -263,7 +263,7 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
       }
       if (isSpace) style += `${spaceGradient} border-radius;`
     } else if (keycapType === 'dsa') {
-      style += `margin: -${dsaStageMargCss.value};`
+      // 不给负 margin：顶面由 .row__keycap-dsa 的 flex 居中，任意键宽/键高都严格居中
       if (isVerticallyExpanded) {
         // 纵向扩展键：stage 撑满 wrapper 全部高度
         style += `width: ${toCssUnit(getKeycapWidthValue(code, -(DSA_EDGE * 1.7)), unit)};`
@@ -316,9 +316,9 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
   const getEmphasisStyle = (code: string): string => {
     const group = getEmphasisGroup(code)
     if (group === 1)
-      return `background-color:${emphasisOneBgColor.value};color:${emphasisOneFontColor.value};`
+      return `background-color:${emphasisOneBgColor.value};--nt-kb-keycap-bg:${emphasisOneBgColor.value};color:${emphasisOneFontColor.value};`
     if (group === 2)
-      return `background-color:${emphasisTwoBgColor.value};color:${emphasisTwoFontColor.value};`
+      return `background-color:${emphasisTwoBgColor.value};--nt-kb-keycap-bg:${emphasisTwoBgColor.value};color:${emphasisTwoFontColor.value};`
     return ''
   }
 
@@ -357,6 +357,9 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
   const keycapCssVars = computed(() => ({
     '--nt-kb-main-font-color': mainFontColor.value,
     '--nt-kb-main-bg-color': mainBgColor.value,
+    /* 键帽实际底色：默认取普通键色，强调键用内联同值覆盖。
+       flat 的侧壁与顶面渐变都由它派生，否则修饰键会用普通键色算明暗。 */
+    '--nt-kb-keycap-bg': mainBgColor.value,
     '--nt-kb-border-radius': borderRadiusCss.value,
     '--nt-kb-key-font-family': keycapKeyFontFamily.value,
     '--nt-kb-key-font-size': keycapKeyFontSizeCss.value,

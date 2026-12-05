@@ -19,6 +19,9 @@ const { t } = useI18n()
 const SECTION_ICON_MAP: Record<string, string> = {
   'common.behavior': ICONS.tune,
   'common.appearance': ICONS.palette,
+  // 图标集里没有表壳/表圈类图标，暂用 edit；换真图标要改 constants/icons.ts 并跑 gen:icons
+  'common.case': ICONS.edit,
+  'common.dial': ICONS.clockAnalog,
   'common.typography': ICONS.text,
   'common.size': ICONS.resize,
 }

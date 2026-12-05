@@ -183,7 +183,7 @@ vi.doMock('@/logic/constants/app', () => ({
 
 vi.doMock('@/logic/keyboard/keyboard-constants', () => ({
   KEYBOARD_URL_MAX_LENGTH: 200,
-  KEYBOARD_NAME_MAX_LENGTH: 10,
+  KEYBOARD_NAME_MAX_LENGTH: 20,
 }))
 
 vi.doMock('@vueuse/core', () => ({

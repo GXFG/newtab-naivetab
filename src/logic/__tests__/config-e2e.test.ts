@@ -29,6 +29,9 @@ vi.mock('@/logic/utils/common', () => ({
   sleep: vi.fn().mockResolvedValue(null),
   createTab: vi.fn(),
   padUrlHttps: vi.fn((url: string) => url),
+  truncateChars: vi.fn((str: string, maxChars: number) =>
+    str.slice(0, maxChars),
+  ),
 }))
 vi.mock('@/logic/store/state', () => ({
   globalState: {
