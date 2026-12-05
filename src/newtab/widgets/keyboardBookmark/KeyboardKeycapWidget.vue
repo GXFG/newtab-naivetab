@@ -16,6 +16,14 @@ const props = defineProps({
     type: String,
     required: true,
   },
+  /**
+   * 父级 KeyboardLayout 实际渲染的键位数组。
+   * 传入后键帽尺寸与容器尺寸同源；缺省时回退全局布局（仅适用于两者本就同源的场景）。
+   */
+  keys: {
+    type: Array as PropType<TKeyDefinition[]>,
+    default: undefined,
+  },
 })
 
 // 首次加载禁用动画，后续 layer 切换时启用
@@ -33,7 +41,7 @@ const {
   getKeycapIconStyle,
   getEmphasisStyle,
   keycapCssVars,
-} = useKeyboardStyle('vmin')
+} = useKeyboardStyle('vmin', undefined, () => props.keys)
 
 // 标签优先读取自定义配置，未配置时回退到键位默认标签
 const keycapLabel = computed(() => getCustomLabel(props.keyCode))

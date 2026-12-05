@@ -23,6 +23,8 @@
     "horizontal": "水平",
     "typography": "文字",
     "appearance": "外观",
+    "case": "外壳",
+    "dial": "表盘",
     "light": "浅色",
     "dark": "深色",
     "text": "文本",
@@ -254,6 +256,7 @@
     "splitSpace": "分裂空格",
     "keycapVisualType": "键帽类型",
     "wklMode": "WKL模式",
+    "wklModeTips": "当前配列的修饰键顺序由物理布局决定（笔记本键盘），WKL 模式不适用。",
     "tactileBumps": "触摸点",
     "presetTheme": "预设主题",
     "randomTheme": "随机一个",
@@ -445,9 +448,56 @@
     "cardDividerColor": "分隔线颜色",
     "glowIntensity": "发光强度",
     "showFrame": "显示边框",
-    "showNumberScale": "显示数字刻度",
+    "showSecondHand": "显示秒针",
+    "tickDensity": "刻度密度",
+    "tickDensityOption": {
+      "minutes": "60 格",
+      "hours": "12 格"
+    },
+    "numberScale": "数字刻度",
+    "numberScaleMode": {
+      "none": "不显示",
+      "arabic": "阿拉伯",
+      "roman": "罗马"
+    },
+    "numberScalePosition": "数字位置",
     "numberScaleFont": "数字刻度字体",
-    "numberScaleRadius": "数字刻度半径",
+    "preset": "配色方案",
+    "presets": {
+      "classic": "经典白",
+      "paper": "米纸",
+      "mist": "雾灰",
+      "ink": "墨黑",
+      "navy": "深蓝",
+      "forest": "森林"
+    },
+    "dialColor": "盘面颜色",
+    "markColor": "刻度颜色",
+    "handColor": "指针颜色",
+    "secondColor": "秒针颜色",
+    "caseStyle": "表壳材质",
+    "showBezel": "显示表圈",
+    "caseFinish": "表面处理",
+    "caseFinishOption": {
+      "polished": "抛光",
+      "brushed": "拉丝",
+      "matte": "哑光"
+    },
+    "caseStyleOption": {
+      "auto": "自动",
+      "silver": "银",
+      "steel": "钢",
+      "gold": "金",
+      "graphite": "曜石"
+    },
+    "bezelPattern": "表圈纹样",
+    "bezelPatternOption": {
+      "none": "光滑",
+      "ticks": "刻线",
+      "coin": "硬币纹",
+      "fluted": "齿轮纹"
+    },
+    "bezelWidth": "表圈宽度（%）",
     "neonTimeColorsLabel": "时间颜色",
     "neonFrameColorsLabel": "边框颜色",
     "neonColor": "主色（小时）",
@@ -475,6 +525,7 @@
     "suggestion": "建议列表",
     "searchEngine": "搜索引擎",
     "customEngine": "自定义引擎",
+    "missingQueryPlaceholder": "自定义引擎地址缺少查询占位符，搜索词无法传入。正确格式示例：",
     "placeholder": "占位文本",
     "icon": "搜索按钮",
     "searchEngineIcon": "搜索引擎图标",

@@ -464,29 +464,47 @@ const nameKey = computed(() => `${props.name || 'noname'}-${props.keyCode}`)
   }
 }
 
-/* ── flat 型别（微立体内嵌渐变 + 顶面高光线模拟光泽） ─────────────────────── */
+/* ── flat 型别（侧壁 + 内缩顶面） ────────────────────────────────────────
+   立体感来自「顶面比底面小一圈、底边露出侧壁」；所有明暗都由键帽自身颜色
+   派生（color-mix），绝对色值在浅色/深色键帽上必有一边失真。 */
 .row__keycap-flat {
+  /* 实际底色的局部别名（强调键用内联 --nt-kb-keycap-bg 覆盖）。
+     下面每条 color-mix 都要引用，写全嵌套 var() 会被格式化器拆得看不出结构。 */
+  --nt-kb-cap-bg: var(--nt-kb-keycap-bg, var(--nt-kb-main-bg-color));
+
+  /* 侧壁：比顶面暗一档 + 竖直渐变。压暗要够狠（最低 60%），否则浅色键帽的
+     侧壁会比背景还浅，「厚度」就送给背景了。 */
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nt-kb-cap-bg) 60%, black) 0%,
+    color-mix(in srgb, var(--nt-kb-cap-bg) 68%, black) 45%,
+    color-mix(in srgb, var(--nt-kb-cap-bg) 78%, black) 100%
+  );
   box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.22),
-    0 1px 2px rgba(0, 0, 0, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+    0 1px 2px rgba(0, 0, 0, 0.2),
+    0 4px 10px rgba(0, 0, 0, 0.08);
 
   .keycap__stage-flat {
+    /* 顶面内缩：底边 5px、左右 3px、顶部 1px——露出的侧壁就是「厚度」 */
+    width: calc(100% - 6px);
+    height: calc(100% - 6px);
+    margin: 1px auto 5px;
     padding: var(--nt-kb-stage-flat-padding);
-    border-radius: var(--nt-kb-border-radius);
-    border-width: 1px;
-    border-color: rgba(255, 255, 255, 0.18) rgba(0, 0, 0, 0.08)
-      rgba(0, 0, 0, 0.12) rgba(255, 255, 255, 0.12);
+    border-radius: calc(var(--nt-kb-border-radius) - 2px);
+    border-width: 0;
+    /* 顶缘背光 → 底色 → 底部反光 */
     background: linear-gradient(
-      160deg,
-      rgba(255, 255, 255, 0.18) 0%,
-      rgba(255, 255, 255, 0.04) 50%,
-      rgba(0, 0, 0, 0.06) 100%
+      180deg,
+      color-mix(in srgb, var(--nt-kb-cap-bg) 96%, black) 0%,
+      var(--nt-kb-cap-bg) 26%,
+      color-mix(in srgb, var(--nt-kb-cap-bg) 99%, white) 100%
     );
+    /* 三项各司其职：顶缘 inset 高光、0 0 0 1px 暗沟分隔顶面与侧壁
+       （必须暗线——纯白键帽没有「更白」的余地）、0 1px 投影让顶面压住侧壁 */
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.15);
+      inset 0 1px 0 rgba(255, 255, 255, 0.75),
+      0 0 0 1px color-mix(in srgb, var(--nt-kb-cap-bg) 82%, black),
+      0 1px 2px rgba(0, 0, 0, 0.12);
   }
 }
 
@@ -534,10 +552,17 @@ const nameKey = computed(() => `${props.name || 'noname'}-${props.keyCode}`)
     0 3px 7px rgba(0, 0, 0, 0.4),
     0 1px 2px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  /* 顶面交给 flex 居中，不用负 margin 猜位置：顶面大于内容盒，负 margin 的
+     留白取决于「margin 与溢出量是否配平」，换 keycapSize / 键宽就会偏。 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
 
   .keycap__stage-dsa {
     overflow: hidden;
     border-width: 0px;
+    /* 顶面按 inline 尺寸渲染，禁止被 flex 压缩（否则边框变厚、键面变小） */
+    flex: 0 0 auto;
     /* 随用户设置的 border-radius 变量响应，略加 2px 模拟 DSA 圆润球面 */
     border-radius: calc(var(--nt-kb-border-radius) + 2px);
     background: radial-gradient(
@@ -595,9 +620,8 @@ const nameKey = computed(() => `${props.name || 'noname'}-${props.keyCode}`)
   }
 
   &.row__keycap-flat {
-    box-shadow:
-      0 0px 1px rgba(0, 0, 0, 0.12),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    /* 按下时几乎贴地；描边与顶光在 stage 上，不随外层阴影消失 */
+    box-shadow: 0 0 1px rgba(0, 0, 0, 0.1);
   }
 }
 
@@ -629,10 +653,10 @@ const nameKey = computed(() => `${props.name || 'noname'}-${props.keyCode}`)
 
 .row__keycap--hover:hover.row__keycap-flat,
 .row__keycap-flat:hover {
+  /* 上浮一档：比基础态稍强但仍然轻，避免一悬停就变脏 */
   box-shadow:
-    0 3px 6px rgba(0, 0, 0, 0.3),
-    0 1px 3px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    0 2px 4px rgba(0, 0, 0, 0.12),
+    0 5px 12px rgba(0, 0, 0, 0.08);
 }
 
 /* 预览模式（设置面板使用）：hover 不触发 filter / box-shadow 变化 */

@@ -24,6 +24,11 @@ interface TKeyboardDefinition {
   keys: TKeyDefinition[]
   emphasisOneCodes?: string[]
   emphasisTwoCodes?: string[]
+  /**
+   * 修饰键由物理布局决定（笔记本配列）：跳过 WKL 删除与 macOS 交换。
+   * WKL 会删掉 ⌘、macSwap 会把 ⌘ 移到 ⌥ 外侧，两者都会让配列与真机相反。
+   */
+  fixedModifiers?: boolean
   /** Space 键拆分变体：根据 splitSpace 配置选择对应的 Space 区域布局 */
   spaceVariants?: {
     space1: TSpaceVariantKey[]

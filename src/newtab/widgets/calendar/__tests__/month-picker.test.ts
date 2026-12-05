@@ -83,8 +83,13 @@ describe('MonthPicker', () => {
     await wrapper.get('.picker__title').trigger('click')
     await nextTick()
 
-    const months = cells('[data-month]')
-    expect(months).toHaveLength(12)
+    // 弹层由 Reka Portal 挂到 body，落地要等一次宏任务（单个 nextTick 不够）：
+    // 用 waitFor 而不是再补一个 await，避免把「等多久」写死成时序猜测
+    const months = await vi.waitFor(() => {
+      const items = cells('[data-month]')
+      expect(items).toHaveLength(12)
+      return items
+    })
     expect(months[10].classList.contains('grid__cell--active')).toBe(true)
     expect(wrapper.get('.picker__title').attributes('aria-expanded')).toBe(
       'true',

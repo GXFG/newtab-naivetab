@@ -15,6 +15,7 @@ import {
   IMAGE_NETWORK_SOURCE,
   BACKGROUND_IMAGE_SOURCE,
 } from '@/logic/image/constants'
+import type { BackgroundImageSource } from '@/logic/image/constants'
 import type { TShimmerEffect } from '@/logic/shimmer-bg/constants'
 import pkg from '../../../package.json'
 
@@ -49,7 +50,7 @@ const generalConfig = {
   focusVisibleWidgetMap: defaultFocusVisibleWidgetMap,
   isBackgroundImageEnabled: true,
   backgroundImageSource:
-    BACKGROUND_IMAGE_SOURCE.NETWORK as (typeof BACKGROUND_IMAGE_SOURCE)[keyof typeof BACKGROUND_IMAGE_SOURCE],
+    BACKGROUND_IMAGE_SOURCE.NETWORK as BackgroundImageSource,
   backgroundImageList: [
     { networkSourceType: IMAGE_NETWORK_SOURCE.PEXELS, name: '19161535' },
     { networkSourceType: IMAGE_NETWORK_SOURCE.PEXELS, name: '36873465' },
@@ -216,7 +217,7 @@ export const KEYBOARD_COMMON_CONFIG = {
   isPlateVisible: true,
   platePadding: 3,
   plateBorderRadius: 5,
-  plateColor: ['rgba(80, 80, 80, 0.7)', 'rgba(119, 119, 119, 0.5)'],
+  plateColor: ['rgba(145, 145, 145, 1)', 'rgba(75, 75, 75, 1)'],
   isCapKeyVisible: true,
   keycapKeyFontFamily: 'OpenCherry',
   keycapKeyFontSize: 12,

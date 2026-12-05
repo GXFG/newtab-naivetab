@@ -61,6 +61,7 @@ interface TKeyboardDefinition {
   keys: TKeyDefinition[]                  // 所有键位的坐标数组
   emphasisOneCodes?: string[]             // 强调色组 1（修饰键、功能键等）
   emphasisTwoCodes?: string[]             // 强调色组 2（Escape、Enter、方向键等）
+  fixedModifiers?: boolean                // 修饰键由物理布局决定（笔记本配列），跳过 WKL 与 macOS 交换
 }
 ```
 
@@ -76,8 +77,9 @@ interface TKeyboardDefinition {
 
 1. **强调键注入**：所有布局自动注入 `emphasisOneCodes` 和 `emphasisTwoCodes`（来自 `keyboard-constants.ts`）
 2. **WKL 模式**：`localConfig.keyboardCommon.keyboardWklMode` 为 `true` 时，移除最后一行的 Win/Meta 键
-3. **Mac 自动替换**：非 WKL 模式且用户为 macOS 时，交换最后一行 `AltLeft <-> MetaLeft` 和 `AltRight <-> MetaRight` 的 x 坐标
-4. **空格分割**：`localConfig.keyboardCommon.splitSpace` 为 `'space2'` 或 `'space3'` 时，删除最后一行原有 `Space` 相关键，插入新的 `Space`/`SpaceSplit1`/`SpaceSplit2` 坐标定义
+3. **Mac 自动替换**：非 WKL 模式且用户为 macOS 时，交换最后一行 `AltLeft <-> MetaLeft` 和 `AltRight <-> MetaRight` 的 code 与 label（不动 x/y/w/h，避免 Meta/Alt 宽度不同的布局错位）
+4. **笔记本配列保护**：布局声明 `fixedModifiers: true` 时跳过 2、3 两步——它的物理修饰键顺序（⌃ ⌥ ⌘）本身就是目标顺序，WKL 会删掉 ⌘、macSwap 会把 ⌘ 移到 ⌥ 外侧，两者都会让配列与真机相反。设置面板据此禁用 WKL 开关并给出提示，避免「点了没反应」的静默失效
+5. **空格分割**：`localConfig.keyboardCommon.splitSpace` 为 `'space2'` 或 `'space3'` 时，删除最后一行原有 `Space` 相关键，插入新的 `Space`/`SpaceSplit1`/`SpaceSplit2` 坐标定义
 
 ### 核心导出
 
@@ -124,7 +126,7 @@ getKeycapWidthValue(code) // custom[code]?.size ?? KEYBOARD_CODE_TO_DEFAULT_CONF
 
 ### 键盘 Widget 屏蔽的按键
 
-`KEYBOARD_NOT_ALLOW_KEYCODE_LIST_FOR_WIDGET` 屏蔽修饰键（Shift、Ctrl、Meta、Alt）和 Space，这些键透传给浏览器默认行为。
+修饰键（Shift、Ctrl、Meta、Alt）与 Space 没有键位事件或由系统接管，这些键透传给浏览器默认行为。Fn 键帽真实存在、允许绑定，但浏览器不产生 `Fn` 的 KeyboardEvent，书签只能鼠标点击触发。注意 `parseBookmarkFolder` 的白名单分两处：newtab 前端解析用当前布局键位列表（含 Fn，绑定正常）；SW 端切层 keymap 构建用 `ALL_KEYBOARD_CODES`（不含 Fn，但该 keymap 服务按键触发场景，Fn 无键盘事件，无实际影响）。
 
 ---
 
@@ -214,6 +216,16 @@ function useKeyboardStyle(unit: 'vmin' | 'px', baseSizeOverride?: number)
 
 **CSS 变量前缀**：所有键盘变量使用 `--nt-kb-*` 前缀。
 
+### 半高键渲染（h < 1）
+
+笔记本配列（`macbook`）的倒 T 方向键是半高键（`h: 0.5`）。三处固定值会破坏它：
+
+- **立体边缘**：GMK 的四边边缘（顶 0.03 × base、底 0.21 × base、左右 0.18 × base）与 DSA 的 0.18 × base 都是绝对值，在 0.66u × 0.5u 的小键里会吃掉大半个键帽。`getLayoutKeyStyle` 对 `h < 0.6` 的键内联覆盖 `--nt-kb-gmk-top-border` / `--nt-kb-gmk-bot-border` / `--nt-kb-gmk-h-border` / `--nt-kb-dsa-border`，四边统一按 `h` 收缩（`scale = min(1, h)`）。这四个变量的默认值声明在 `layoutCssVars`（KeyboardLayout 容器）而非 `keycapCssVars`——后者绑定在键帽组件根元素上，正是消费边框的元素；元素自身的内联声明会遮蔽从 wrap 继承来的紧凑覆盖，默认值必须放在容器层才能被覆盖穿透。
+- **顶面尺寸**：绝对尺寸要经过「布局 w → base」两次换算，与键位盒的换算一旦有分毫差异，在小键上就是肉眼可见的偏移，GMK 的负 margin 还会放大它。因此 `getKeycapStageStyle` 对 `h < 0.6` 提前返回统一表达式：`width/height: calc(100% - 边距)` + `margin: 半边缘值 auto`，顶面完全跟随键位盒并居中。
+- **内容与文字**：label / favicon / 名称在半键高里放不下。`KeyboardLayout` 给这类键加 `--compact` 类，用 `:deep()` 隐藏图标区与名称、把 label 字号缩到 `calc(var(--nt-kb-key-font-size) * 0.78)`（否则 `↓` 字形向下延伸会被 GMK 顶面的 `overflow: hidden` 裁掉）；顶面同时内联 `overflow: visible`。因此半高键**只渲染键位标识**：已绑定的书签仍可通过键帽点击与键盘快捷键触发，只是不再展示图标与名称。
+
+`useKeyboardStyle` 暴露 `isCompactKey(code)` 供调用方判断（阈值 `COMPACT_KEY_HEIGHT = 0.6`）。
+
 **键帽尺寸单位约定**：配置值以 **px 量级**存储（如 `keycapSize: 58`）。vmin 模式下 `value / keycapSize * base * 0.1` 生成比例 vmin 值，确保所有维度随 `keycapSize` 等比缩放。
 
 ---
@@ -244,7 +256,7 @@ function useKeyboardStyle(unit: 'vmin' | 'px', baseSizeOverride?: number)
 
 1. **计算属性深拷贝**：`currKeyboardConfig` 使用 `structuredClone(target)` 避免修改冻结的默认配置。直接修改返回值无效。
 
-2. **Mac 自动替换的条件执行**：Alt/Meta 交换仅在非 WKL 模式下执行。WKL 模式下直接移除 Win 键，不触发交换。已设 `isMacOS: true` 的布局（如 `hhkb` 中特殊键位定义）跳过交换。
+2. **Mac 自动替换的条件执行**：Alt/Meta 交换仅在非 WKL 模式下执行；WKL 模式下直接移除 Win 键，不触发交换。`fixedModifiers` 布局（笔记本配列）两步都跳过。
 
 3. **CSS 变量 TDZ**：`--nt-kb-*` CSS 变量由 `useKeyboardStyle` 的计算引用驱动，必须在键帽组件挂载前可用（在 setup 时调用 composable 保证）。
 

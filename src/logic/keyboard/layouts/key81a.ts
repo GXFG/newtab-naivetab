@@ -136,7 +136,7 @@ export const key81a: TKeyboardDefinition = {
       y: 5.25,
       w: 1.25,
       label: isMacOS ? '⌃' : 'Ctrl',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'MetaLeft',
@@ -144,7 +144,7 @@ export const key81a: TKeyboardDefinition = {
       y: 5.25,
       w: 1.25,
       label: isMacOS ? '⌘' : 'Win',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'AltLeft',
@@ -152,7 +152,7 @@ export const key81a: TKeyboardDefinition = {
       y: 5.25,
       w: 1.25,
       label: isMacOS ? '⌥' : 'Alt',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     { code: 'Space', x: 3.75, y: 5.25, w: 6.25 },
     {

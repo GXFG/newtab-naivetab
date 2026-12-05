@@ -62,7 +62,7 @@ stopKeydown()    // 注销 document.onkeydown
 ### 特殊处理
 
 - **引导模式**：`globalState.isGuideMode` 为 `true` 时，所有按键被忽略
-- **设置面板**：面板打开时 `Escape` 被拦截用于关闭面板，不再传递给 task。通过 `globalState.drawerStack` 实现逐层关闭：栈长度 >1 时关闭最上层子 Drawer，否则关闭 Setting 主面板。子 Drawer 通过 `useDrawerStack` composable 自动注册/注销。详见 [setting.md](setting.md#drawer-stack-架构)。
+- **设置面板**：面板打开时 `Escape` 被拦截用于关闭面板，不再传递给 task。通过 `globalState.drawerStack` 实现逐层关闭：栈长度 >1 时关闭最上层子 Drawer，否则关闭 Setting 主面板。子 Drawer 通过 `useDrawerStack` composable 自动注册/注销。详见 [setting.md](setting.md#drawer-stack)。
 - **启动时机**：`startKeydown()` 在 `src/newtab/App.vue` 的 `onMounted` 中调用
 
 ## 2. Timer 任务（rAF 秒级定时器）

@@ -20,6 +20,7 @@ import {
   updateBookmarkInSourceFolder,
 } from '@/logic/keyboard/bookmark-export'
 import { KEYBOARD_NAME_MAX_LENGTH } from '@/logic/keyboard/keyboard-constants'
+import { truncateChars } from '@/logic/utils/common'
 import {
   getSystemBookmarkForKeyboard,
   getDefaultBookmarkNameFromUrl,
@@ -162,6 +163,13 @@ const currBinding = computed(() => {
 
 const isFormVisible = computed(() => bindState.keyCode !== '')
 
+/**
+ * 名称收敛点：输入框显示与写回书签标题都过这里。键帽 tooltip / 新标签键盘读的是
+ * `systemKeymap` 的原始标题，刻意不截断——tooltip 就是给人看全名的。
+ */
+const clampName = (name: string) =>
+  truncateChars(name ?? '', KEYBOARD_NAME_MAX_LENGTH)
+
 // ── 打开书签选择器 ───────────────────────────────────────────────────────
 const onOpenBookmarkPicker = async () => {
   const granted = await requestPermission('bookmarks')
@@ -174,7 +182,9 @@ const onSelectBookmark = async (payload: { title: string; url?: string }) => {
   if (!bindState.keyCode || !payload.url) return
 
   const code = bindState.keyCode
-  const name = payload.title || getDefaultBookmarkNameFromUrl(payload.url)
+  const name = clampName(
+    payload.title || getDefaultBookmarkNameFromUrl(payload.url),
+  )
   const sourceFolderPath = getCurrentLayerFolderTitle()
   const oldEntry = keyboardState.systemKeymap[code]
 
@@ -230,15 +240,15 @@ const onHandleSetName = (value: string) => {
   if (!entry) {
     keyboardState.systemKeymap[bindState.keyCode] = {
       url: '',
-      name: value.slice(0, KEYBOARD_NAME_MAX_LENGTH),
+      name: clampName(value),
     }
   } else {
-    entry.name = value.slice(0, KEYBOARD_NAME_MAX_LENGTH)
+    entry.name = clampName(value)
   }
   scheduleDebouncedSync()
 }
 
-const getCurrKeymapName = (): string => currBinding.value?.name ?? ''
+const getCurrKeymapName = (): string => clampName(currBinding.value?.name ?? '')
 
 /** 同步 Chrome 书签 */
 let isSyncing = false
@@ -250,10 +260,11 @@ const syncBookmark = async () => {
   const code = bindState.keyCode
   const sourceFolderPath = getCurrentLayerFolderTitle()
   const url = keyboardState.systemKeymap[code]?.url ?? ''
-  const name =
+  const name = clampName(
     keyboardState.systemKeymap[code]?.name ||
-    getDefaultBookmarkNameFromUrl(url) ||
-    ''
+      getDefaultBookmarkNameFromUrl(url) ||
+      '',
+  )
   const hadUrl = !!originUrl
 
   try {
@@ -568,7 +579,7 @@ const getKeycapTitle = (code: string) => {
 
     .form__field--name {
       flex: 0 0 auto;
-      width: 140px;
+      width: 180px;
     }
 
     .form__field--actions {

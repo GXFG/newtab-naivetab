@@ -23,6 +23,8 @@
     "horizontal": "Horizontal",
     "typography": "Typography",
     "appearance": "Appearance",
+    "case": "Case",
+    "dial": "Dial",
     "light": "Light",
     "dark": "Dark",
     "text": "Text",
@@ -254,6 +256,7 @@
     "splitSpace": "Split Space",
     "keycapVisualType": "Keycap Profile",
     "wklMode": "Winkeyless Mode",
+    "wklModeTips": "This layout's modifier order is fixed by the physical laptop keyboard, so Winkeyless Mode does not apply.",
     "tactileBumps": "Tactile Bumps",
     "presetTheme": "Preset Theme",
     "randomTheme": "Random",
@@ -445,9 +448,56 @@
     "cardDividerColor": "Divider Color",
     "glowIntensity": "Glow Intensity",
     "showFrame": "Show Frame",
-    "showNumberScale": "Show Number Scale",
+    "showSecondHand": "Show Second Hand",
+    "tickDensity": "Tick Density",
+    "tickDensityOption": {
+      "minutes": "60 ticks",
+      "hours": "12 ticks"
+    },
+    "numberScale": "Number Scale",
+    "numberScaleMode": {
+      "none": "None",
+      "arabic": "Arabic",
+      "roman": "Roman"
+    },
+    "numberScalePosition": "Number Position",
     "numberScaleFont": "Number Scale Font",
-    "numberScaleRadius": "Number Scale Radius",
+    "preset": "Color Preset",
+    "presets": {
+      "classic": "Classic",
+      "paper": "Paper",
+      "mist": "Mist",
+      "ink": "Ink",
+      "navy": "Navy",
+      "forest": "Forest"
+    },
+    "dialColor": "Dial Color",
+    "markColor": "Tick Color",
+    "handColor": "Hand Color",
+    "secondColor": "Second Hand Color",
+    "caseStyle": "Case Material",
+    "showBezel": "Show Bezel",
+    "caseFinish": "Case Finish",
+    "caseFinishOption": {
+      "polished": "Polished",
+      "brushed": "Brushed",
+      "matte": "Matte"
+    },
+    "caseStyleOption": {
+      "auto": "Auto",
+      "silver": "Silver",
+      "steel": "Steel",
+      "gold": "Gold",
+      "graphite": "Graphite"
+    },
+    "bezelPattern": "Bezel Pattern",
+    "bezelPatternOption": {
+      "none": "Smooth",
+      "ticks": "Ticks",
+      "coin": "Coin Edge",
+      "fluted": "Fluted"
+    },
+    "bezelWidth": "Bezel Width (%)",
     "neonTimeColorsLabel": "Time Colors",
     "neonFrameColorsLabel": "Frame Colors",
     "neonColor": "Primary (Hours)",
@@ -475,6 +525,7 @@
     "suggestion": "Suggestions",
     "searchEngine": "Search engine",
     "customEngine": "Custom engine",
+    "missingQueryPlaceholder": "Custom engine URL is missing the query placeholder, so the keyword can't be passed. Expected format:",
     "placeholder": "Placeholder",
     "icon": "Icon",
     "searchEngineIcon": "Search engine icon",

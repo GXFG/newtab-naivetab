@@ -5,10 +5,23 @@ import SettingFormItem from '@/setting/components/SettingFormItem.vue'
 import CustomColorPicker from '@/components/CustomColorPicker.vue'
 import { useDualThemeColor } from './useDualThemeColor'
 
-defineProps<{
-  label: string
-  disabled?: boolean
-}>()
+withDefaults(
+  defineProps<{
+    label: string
+    disabled?: boolean
+    /**
+     * 字号上下限，默认 5~1000（屏幕 px 时代的区间）。字号不是 px 语义的调用方
+     * 必须显式传——模拟表盘的字号是 viewBox 单位（7 ≈ 直径 7%），放到 1000 会叠成一团。
+     */
+    sizeMin?: number
+    sizeMax?: number
+  }>(),
+  {
+    disabled: false,
+    sizeMin: 5,
+    sizeMax: 1000,
+  },
+)
 
 const fontFamily = defineModel<string>('fontFamily')
 const fontColor = defineModel<string | string[]>('fontColor')
@@ -41,8 +54,8 @@ const { currentValue, updateValue } = useDualThemeColor(
       class="setting__num-input"
       size="small"
       :step="1"
-      :min="5"
-      :max="1000"
+      :min="sizeMin"
+      :max="sizeMax"
       :disabled="disabled"
     />
   </SettingFormItem>

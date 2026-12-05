@@ -66,7 +66,6 @@
 | `src/styles/tokens.css` | 设计 Token（`--reka-*` 交互变量、`--nt-gray-*` 中性灰等） |
 | `src/components/ui/NTSwitch.vue` | Switch 组件封装（参考实现） |
 | `docs/architecture/reka-ui.md` | 本文档 |
-| `docs/architecture/reka-ui-migration.md` | Naive UI → Reka UI 迁移计划与进度追踪 |
 
 ## 架构分层
 

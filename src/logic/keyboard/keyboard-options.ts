@@ -22,6 +22,7 @@ export const KEYBOARD_TYPE_OPTION = [
   { label: '98', value: 'key98' },
   { label: '104', value: 'key104' },
   { label: 'HHKB', value: 'hhkb' },
+  { label: 'MacBook', value: 'macbook' },
 ]
 
 export const SPLIT_SPACE_OPTION = [
@@ -34,21 +35,4 @@ export const KEYCAP_TYPE_OPTION = [
   { label: 'GMK', value: 'gmk' },
   { label: 'DSA', value: 'dsa' },
   { label: 'FLAT', value: 'flat' },
-]
-
-export const KEYBOARD_NOT_ALLOW_KEYCODE_LIST_FOR_WIDGET = [
-  // 顶层按键（键盘 shell 的外围按键，禁止设置书签以防误触）
-  'Escape',
-  'F1',
-  'F2',
-  'F3',
-  'F4',
-  'F5',
-  'F6',
-  'F7',
-  'F8',
-  'F9',
-  'F10',
-  'F11',
-  'F12',
 ]

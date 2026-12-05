@@ -10,6 +10,14 @@
   - `pnpm-workspace.yaml` 已开启 `engineStrict: true`：Node 版本不符时 `pnpm install` 会直接失败（`ERR_PNPM_UNSUPPORTED_ENGINE`），不会静默用错版本构建
 - **pnpm**：`12.16.1`（见 `package.json` 的 `packageManager`）
 
+## 构建
+
+`pnpm build` 用 `run-p` **并行**跑 chrome / firefox 两条链，每条链依次执行 `build:web` → `build:js` → `build:background`，产物目录由 `BROWSER` 环境变量经 `BROWSER_DIR` 区分（`extension-chrome/dist` / `extension-firefox/dist`），互不写同一位置。
+
+- **三个 `vite build` 脚本都带 `--bypass-lock`**：Vite 8 的 command lock 按「command + root + configFile + mode」判重，不感知 `BROWSER` 环境变量——双链并行时，chrome 链的 `vite build` 会撞上 firefox 链同名进程刚写的锁，报 `Found another Vite build process (PID …)`，且失败后锁随进程组退出被清理，看起来像「幽灵进程」。竞态窗口导致以前时好时坏。产物目录既然分开，锁就是误伤，bypass 是对症的。
+- 代价：bypass 后「两个终端同时跑同一 `build:chrome`」这类真冲突失去锁保护（都写 `extension-chrome/dist`）——属人为误操作，接受。
+- `build:js` / `build:background` 用不同 config 文件，跨 config 本就不互撞；加 bypass 是为了两条链同名任务并行时的保险。
+
 ## 编码风格
 
 ### CSS
@@ -107,6 +115,28 @@ pnpm test -- --run     # 执行一次后退出
 | Vue 依赖 | config/update、store | mock reactive |
 | 重度 mock | config/sync/ | mock 整个依赖树 |
 | 快照测试 | config-snapshot | 基于真实用户配置快照的端到端迁移验证 |
+| Vue 组件（自带逻辑） | `components/*.vue`、`composables/*.ts` | 真实 `localConfig` + 只 mock i18n/外部服务 |
+
+### 组件测试（.vue）
+
+不是所有组件都值得测。**只测组件里自己写的分支/规则**：
+
+| 该测 | 不该测 |
+|------|--------|
+| 组件内的解析、过滤、状态机（如黑名单行解析、树过滤的保留祖先、录制落盘时机） | reka-ui 的薄封装（`NTSwitch`/`NTButton`/`NTTag`）——断言的是库的行为，升级即红 |
+| props → 渲染/事件的契约，改通用组件时能立刻知道哪种用法被破坏 | 纯视觉与全量快照（见 [ai-collaboration §9](ai-collaboration.md)） |
+
+写法约定：
+
+- **通过公开接口驱动**：`mount` + 真实交互（`setValue`、`trigger('blur')`），或直接调用 composable。不为测试导出内部函数，也不断言内部 ref。
+- **不 mock 全局配置**：在 `beforeEach` 里把真实的 `localConfig` 设成确定值，测「配置 → 输出」整条链路。只有 i18n（`$t`）和外部服务（`getBrowserBookmark` 等）才 mock。
+- **断言留余量**：数值用 `toBeCloseTo`，样式串断结构（`toContain('margin-top: -')`）而不是字面量——否则无害重构就变红。
+- **时间用 fake timers**：`vi.useFakeTimers()` + `advanceTimersByTimeAsync`，不用 sleep。
+- **文件头写「为什么存在」**：要拦的是什么 bug、覆盖了哪几条分支。缺这层说明的测试，半年后没人敢改。
+- **注意 prop 默认值**：传 `undefined` 会退回默认行为。测非默认分支要显式传值——`NTTree` 的 `showIrrelevantNodes` 默认 `true`，不显式传 `false` 时测的其实是标记模式。
+- **emit 名跟 `defineModel` 的第一个参数走**：`defineModel('value')` → `update:value`，不是 `update:modelValue`。
+- **iconify 的 `Icon` 在测试里渲染为空**（离线图标未注册），Vue 会报 `Extraneous non-props attributes`。这是环境噪声不是组件 bug（生产包有图标数据），过滤 `console.warn` 并注明理由，别改组件。
+- **`.vue` 的覆盖率分母只含 `<script setup>` 主体**，模板分支基本不插桩：lines% 不能当「行为已验证比例」。
 
 ### 配置兼容性快照测试
 

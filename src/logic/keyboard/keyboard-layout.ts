@@ -8,7 +8,11 @@
  */
 import { isMacOS } from '@/env'
 import { localConfig } from '@/logic/config/state'
-import { EMPHASIS_ONE_KEYS, EMPHASIS_TWO_KEYS } from './keyboard-constants'
+import {
+  EMPHASIS_ONE_KEYS,
+  EMPHASIS_TWO_KEYS,
+  SPACE_KEYCODE_LIST,
+} from './keyboard-constants'
 import * as layouts from './layouts'
 
 // ── 布局注册表 ─────────────────────────────────────────────
@@ -16,11 +20,20 @@ const KEYBOARD_PRESETS: Record<string, TKeyboardDefinition> = layouts
 
 // ── 不可变变换函数 ──────────────────────────────────────────
 
-/** WKL 模式：移除最后一行的 Win/Meta 键 */
+/** 修饰键行（底行）的 y 坐标：以 Space 键定位。
+ * 不能用 maxY 找「最后一行」：笔记本配列的半高方向键位于空格行下方
+ * （y 更大，如 macbook / key98 的 y: 5.5），maxY 会落在方向键上，
+ * 修饰键永远匹配不到，WKL 删除与 mac 交换随之静默失效 */
+function bottomRowY(keys: TKeyDefinition[]): number | undefined {
+  return keys.find((k) => k.code === 'Space')?.y
+}
+
+/** WKL 模式：移除底行的 Win/Meta 键 */
 function applyWklMode(keys: TKeyDefinition[]): TKeyDefinition[] {
-  const maxY = Math.max(...keys.map((k) => k.y))
+  const rowY = bottomRowY(keys)
+  if (rowY === undefined) return keys
   return keys.filter(
-    (k) => !(k.y === maxY && ['MetaLeft', 'MetaRight'].includes(k.code)),
+    (k) => !(k.y === rowY && ['MetaLeft', 'MetaRight'].includes(k.code)),
   )
 }
 
@@ -28,8 +41,9 @@ function applyWklMode(keys: TKeyDefinition[]): TKeyDefinition[] {
  *  避免 Meta/Alt 宽度不一致的布局（如 HHKB）出现样式错位 */
 function applyMacSwap(keys: TKeyDefinition[]): TKeyDefinition[] {
   if (!isMacOS) return keys
-  const maxY = Math.max(...keys.map((k) => k.y))
-  const lastRowKeys = keys.filter((k) => k.y === maxY)
+  const rowY = bottomRowY(keys)
+  if (rowY === undefined) return keys
+  const lastRowKeys = keys.filter((k) => k.y === rowY)
   const swap = (a: string, b: string) => {
     const keyA = lastRowKeys.find((k) => k.code === a)
     const keyB = lastRowKeys.find((k) => k.code === b)
@@ -44,7 +58,7 @@ function applyMacSwap(keys: TKeyDefinition[]): TKeyDefinition[] {
   return keys
 }
 
-/** Space 键拆分：替换最后一行 Space 区域为变体键 */
+/** Space 键拆分：把空格行的 Space 区域替换为变体键 */
 function applySpaceSplit(
   keys: TKeyDefinition[],
   spaceVariants: TKeyboardDefinition['spaceVariants'],
@@ -55,15 +69,14 @@ function applySpaceSplit(
     spaceVariants?.[splitMode as keyof NonNullable<typeof spaceVariants>]
   if (!variants) return keys
 
-  const maxY = Math.max(...keys.map((k) => k.y))
-  const spaceKey = keys.find((k) => k.code === 'Space' && k.y === maxY)
+  // 必须按 Space 键自身定位所在行，不能用 maxY 找「最后一行」：
+  // 笔记本配列的半高方向键位于空格行下方（y 更大，如 macbook 的 y: 5.5），
+  // maxY 会落在方向键上，Space 永远匹配不到，拆分随之静默失效
+  const spaceKey = keys.find((k) => k.code === 'Space')
   if (!spaceKey) return keys
 
   const filtered = keys.filter(
-    (k) =>
-      !(
-        k.y === maxY && ['Space', 'SpaceSplit1', 'SpaceSplit2'].includes(k.code)
-      ),
+    (k) => !(k.y === spaceKey.y && SPACE_KEYCODE_LIST.includes(k.code)),
   )
 
   let currentX = spaceKey.x
@@ -71,7 +84,7 @@ function applySpaceSplit(
     filtered.push({
       code: vKey.code,
       x: currentX,
-      y: maxY,
+      y: spaceKey.y,
       w: vKey.w,
       h: 1,
     })
@@ -89,10 +102,9 @@ function buildKeyboardDefinition(
 ): TKeyboardDefinition {
   let keys = preset.keys.map((k) => ({ ...k }))
 
-  if (wklMode) {
-    keys = applyWklMode(keys)
-  } else {
-    keys = applyMacSwap(keys)
+  // fixedModifiers 的布局（笔记本配列）物理修饰键顺序即目标顺序，两种变换都会改坏它
+  if (!preset.fixedModifiers) {
+    keys = wklMode ? applyWklMode(keys) : applyMacSwap(keys)
   }
 
   keys = applySpaceSplit(keys, preset.spaceVariants, splitSpace)
@@ -103,6 +115,7 @@ function buildKeyboardDefinition(
     keys,
     emphasisOneCodes: [...EMPHASIS_ONE_KEYS],
     emphasisTwoCodes: [...EMPHASIS_TWO_KEYS],
+    fixedModifiers: preset.fixedModifiers,
   }
 }
 

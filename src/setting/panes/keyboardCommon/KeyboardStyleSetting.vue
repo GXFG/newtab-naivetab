@@ -5,9 +5,15 @@ import {
   KEYCAP_TYPE_OPTION,
 } from '@/logic/keyboard/keyboard-constants'
 import { localConfig } from '@/logic/config/state'
+import { currKeyboardConfig } from '@/logic/keyboard/keyboard-layout'
 import { SettingFormItem, SettingFormSection } from '@/setting/components'
 import { SwitchField } from '@/setting/fields'
 import { ICONS } from '@/logic/constants/icons'
+
+// 笔记本配列的修饰键由物理布局决定，WKL 开关对它无效——必须禁用而不是静默失效
+const isFixedModifiers = computed(
+  () => currKeyboardConfig.value.fixedModifiers === true,
+)
 </script>
 
 <template>
@@ -50,6 +56,10 @@ import { ICONS } from '@/logic/constants/icons'
     <SwitchField
       v-model="localConfig.keyboardCommon.keyboardWklMode"
       :label="$t('keyboardCommon.wklMode')"
+      :disabled="isFixedModifiers"
+      :tip-content="
+        isFixedModifiers ? $t('keyboardCommon.wklModeTips') : undefined
+      "
     />
 
     <SettingFormItem :label="$t('keyboardCommon.keyboardType')">

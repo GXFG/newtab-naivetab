@@ -42,7 +42,7 @@
 | 结构校验 | `scripts/check/validate-registries.ts` | Widget 注册、命令一致性、i18n 同步、新闻源 | 只覆盖"注册点"，不覆盖"依赖方向" |
 | 模式校验 | `scripts/check/check-patterns.ts` | CSS 模式（`v-bind`、`&--modifier`、`:deep`、z-index） | 只扫样式，不扫 TS import |
 | 类型检查 | `pnpm typecheck` | 全量 | 无法发现跨上下文 API 误用（类型上都合法） |
-| 回归测试 | `src/logic/__tests__/` | 配置迁移链、同步、日历、键盘、书签 | `components/` 与 `setting/` 基本无覆盖 |
+| 回归测试 | `src/logic/__tests__/`、各模块 `__tests__/` | 配置迁移链、同步、日历、键盘、书签、组件自有逻辑 | `setting/` 基本无覆盖；组件层只补「有分支的」 |
 | 提交闸门 | `simple-git-hooks` pre-commit | lint-staged → typecheck → test → format:check → icons → registries → patterns → boundaries | 可被 `--no-verify` 绕过（单人项目自担风险） |
 
 ## 3. 风险模型
@@ -197,6 +197,8 @@ src/newtab/widgets/<name>/
 #### P2-1 `components/ui` 契约测试
 
 `@vue/test-utils` 已在依赖里但零使用。不需要全量覆盖，只给 `src/components/ui/` 下的原子组件加"props → 渲染结果"的契约测试（约 10 个组件）。价值在于：AI 改通用组件时，能立刻知道哪些用法被破坏。
+
+**2026-12 部分落地**：先补了「组件里自己写的分支」而不是薄封装，共 4 个文件 39 例——`useKeyboardStyle`（布局几何数学，0→73% lines）、`UrlBlacklistInput`（行解析与两条上限，0→100%）、`NTTree`（保留祖先的过滤语义，0→81%）、`GlobalShortcutRecorder`（录制落盘时机，0→93%）。**reka-ui 薄封装（`NTSwitch`/`NTButton`/`NTTag`…）按 §9 不测**：断言的是库的行为，升级即红。具体口径见 [development.md#组件测试](development.md#组件测试vue)。
 
 #### P2-2 Playwright 扩展冒烟
 
