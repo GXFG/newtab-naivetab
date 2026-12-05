@@ -62,7 +62,7 @@ export const hhkb: TKeyboardDefinition = {
       y: 2,
       w: 1.75,
       label: isMacOS ? 'control' : 'Control',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     { code: 'KeyA', x: 1.75, y: 2 },
     { code: 'KeyS', x: 2.75, y: 2 },
@@ -111,7 +111,7 @@ export const hhkb: TKeyboardDefinition = {
       y: 4,
       w: 1,
       label: isMacOS ? '⌘' : 'Win',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'AltLeft',
@@ -119,7 +119,7 @@ export const hhkb: TKeyboardDefinition = {
       y: 4,
       w: 1.5,
       label: isMacOS ? '⌥' : 'Alt',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     { code: 'Space', x: 4, y: 4, w: 6 },
     {

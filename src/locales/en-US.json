@@ -256,6 +256,7 @@
     "splitSpace": "Split Space",
     "keycapVisualType": "Keycap Profile",
     "wklMode": "Winkeyless Mode",
+    "wklModeTips": "This layout's modifier order is fixed by the physical laptop keyboard, so Winkeyless Mode does not apply.",
     "tactileBumps": "Tactile Bumps",
     "presetTheme": "Preset Theme",
     "randomTheme": "Random",

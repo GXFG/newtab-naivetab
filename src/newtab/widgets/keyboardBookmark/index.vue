@@ -113,7 +113,10 @@ const onMouseDown = (e: MouseEvent) => {
       @mousedown="onMouseDown"
     >
       <template #keycap="{ code }">
-        <KeyboardKeycapWidget :key-code="code" />
+        <KeyboardKeycapWidget
+          :key-code="code"
+          :keys="currKeyboardConfig.keys"
+        />
       </template>
     </KeyboardLayout>
   </WidgetWrap>

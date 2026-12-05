@@ -98,6 +98,7 @@ export const key64: TKeyboardDefinition = {
     { code: 'Comma', x: 9, y: 3 },
     { code: 'Period', x: 10, y: 3 },
     { code: 'Slash', x: 11, y: 3 },
+    // 右 shift 收窄为 1u，默认的右对齐会把字符压到右缘，刻意居中
     { code: 'ShiftRight', x: 12, y: 3, w: 1, textAlign: 'center' },
     { code: 'ArrowUp', x: 13, y: 3 },
     { code: 'Delete', x: 14, y: 3 },
@@ -107,7 +108,7 @@ export const key64: TKeyboardDefinition = {
       y: 4,
       w: 1.25,
       label: isMacOS ? '⌃' : 'Ctrl',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'MetaLeft',
@@ -115,7 +116,7 @@ export const key64: TKeyboardDefinition = {
       y: 4,
       w: 1.25,
       label: isMacOS ? '⌘' : 'Win',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'AltLeft',
@@ -123,7 +124,7 @@ export const key64: TKeyboardDefinition = {
       y: 4,
       w: 1.25,
       label: isMacOS ? '⌥' : 'Alt',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     { code: 'Space', x: 3.75, y: 4, w: 6.25 },
     {

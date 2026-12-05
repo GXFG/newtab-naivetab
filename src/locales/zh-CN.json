@@ -256,6 +256,7 @@
     "splitSpace": "分裂空格",
     "keycapVisualType": "键帽类型",
     "wklMode": "WKL模式",
+    "wklModeTips": "当前配列的修饰键顺序由物理布局决定（笔记本键盘），WKL 模式不适用。",
     "tactileBumps": "触摸点",
     "presetTheme": "预设主题",
     "randomTheme": "随机一个",

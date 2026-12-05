@@ -22,7 +22,16 @@ import { getStyleField, toCssUnit } from '@/logic/store/style'
 type Unit = 'vmin' | 'px'
 
 // ─────────────────────────────────────────────────────────────────────────────
-export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
+/**
+ * @param keysSource 本次渲染实际使用的键位数组。传入后所有按键尺寸都从它推导，
+ *   不再读全局 `currKeyboardConfig`——容器尺寸（调用方）与键帽尺寸（这里）分开取数时，
+ *   一旦两套数据不一致（布局改造后热更新尤易发生），宽键的键帽会撑出键位盒。
+ */
+export const useKeyboardStyle = (
+  unit: Unit,
+  baseSizeOverride?: number,
+  keysSource?: () => TKeyDefinition[] | undefined,
+) => {
   // ── base ──────────────────────────────────────────────────────────────────
   /**
    * 所有尺寸计算的基准值（响应式 computed）：
@@ -36,9 +45,13 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
   )
 
   // ── keys 查找辅助 ────────────────────────────────────────────────────────
+  const currentKeys = computed(
+    () => keysSource?.() ?? currKeyboardConfig.value.keys,
+  )
+
   /** 按 code 查找键位定义，未找到返回 undefined */
   const findKey = (code: string): TKeyDefinition | undefined =>
-    currKeyboardConfig.value.keys.find((k) => k.code === code)
+    currentKeys.value.find((k) => k.code === code)
 
   // ── 颜色 ──────────────────────────────────────────────────────────────────
   // getStyleField 返回 computed ref，自动跟随外观模式（light/dark）切换
@@ -137,6 +150,13 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
   })
 
   // ── Keycap 立体边缘（GMK / DSA 键帽型别）─────────────────────────────────
+  /**
+   * 半高键阈值：h 低于此值按「紧凑键」渲染——键帽顶面用百分比收缩并居中、
+   * 四边边缘与字号按比例缩小、只保留键位标识。现有布局只有笔记本配列的
+   * 半高方向键（h: 0.5）会命中。
+   */
+  const COMPACT_KEY_HEIGHT = 0.6
+
   // GMK：仿 Cherry 高度，顶面向内收窄，底部边缘较厚
   const GMK_EDGE = 0.03
   const gmkTopBorderCss = computed(() => toCssUnit(GMK_EDGE * base.value, unit))
@@ -209,7 +229,12 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
   /** 获取键帽宽度（原始数值，不含单位；用于算术计算） */
   const getKeycapWidthValue = (code: string, addRatio = 0): number => {
     const key = findKey(code)
-    const size = key?.w ?? KEYBOARD_CODE_TO_DEFAULT_CONFIG[code]?.size ?? 1
+    // 命中布局时，省略 w 的语义就是 1u；不能回退到桌面默认宽度
+    // （Tab 1.5 / Backspace 2 / 右 shift 2.75 等），否则键帽会按桌面尺寸绘制、
+    // 撑出布局里 1u 的键位盒——笔记本配列的 `\` 就是这么飞出去的。
+    const size = key
+      ? (key.w ?? 1)
+      : (KEYBOARD_CODE_TO_DEFAULT_CONFIG[code]?.size ?? 1)
     return (size + addRatio) * base.value
   }
 
@@ -230,7 +255,7 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
         (localConfig.keyboardCommon.shellHorizontalPadding / s) * base.value * 2
       width += SHELL_BORDER_PX
     }
-    const firstRowKeys = currKeyboardConfig.value.keys
+    const firstRowKeys = currentKeys.value
       .filter((k) => k.y === 0)
       .sort((a, b) => a.x - b.x)
     for (const key of firstRowKeys) {
@@ -248,6 +273,19 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
     const isSpace = code === 'Space'
     const keyH = findKey(code)?.h ?? 1
     const isVerticallyExpanded = keyH > 1
+    const isCompact = keyH < COMPACT_KEY_HEIGHT
+    // 半高键：宽高用相对 wrapper 的百分比收缩并居中。
+    // 绝对尺寸要经过「布局 w → base」的换算，与键位盒的换算一旦有分毫差异，
+    // 在半键高的小键上就是肉眼可见的「键帽浮出格子」；GMK 的负 margin 还会把偏移放大。
+    // 代价是 flat 型别的侧壁内缩也被这条覆盖——半高键在三种型别下统一为等边收缩。
+    if (isCompact) {
+      const edge = GMK_EDGE * 4 * keyH * base.value
+      const edgeCss = toCssUnit(edge, unit)
+      const halfCss = toCssUnit(edge / 2, unit)
+      // overflow: visible —— 半键高的顶面只有约 25px，箭头字形向下延伸的部分
+      // 会被 GMK 类的 overflow: hidden 裁掉（↓ 尤其明显）
+      return `width: calc(100% - ${edgeCss}); height: calc(100% - ${edgeCss}); margin: ${halfCss} auto; overflow: visible;`
+    }
     const spaceGradient =
       'background: linear-gradient(to bottom, rgba(255,255,255,0.15) 0%, rgba(0,0,0,0.1) 90%); background-color: inherit;'
     let style = ''
@@ -256,7 +294,7 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
       style += `margin-left: -${gmkStageMarginLeftCss.value};`
       style += `width: ${toCssUnit(getKeycapWidthValue(code, -(GMK_EDGE * 10)), unit)};`
       if (isVerticallyExpanded) {
-        // 纵向扩展键：stage 撑满 wrapper 全部高度
+        // 纵向扩展键：stage 撑满 wrapper 内容区，避免固定高度溢出
         style += `height: calc(100% + ${gmkStageMarginTopCss.value});`
       } else {
         style += `height: ${gmkStageHeightCss.value};`
@@ -264,12 +302,10 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
       if (isSpace) style += `${spaceGradient} border-radius;`
     } else if (keycapType === 'dsa') {
       // 不给负 margin：顶面由 .row__keycap-dsa 的 flex 居中，任意键宽/键高都严格居中
+      style += `width: ${toCssUnit(getKeycapWidthValue(code, -(DSA_EDGE * 1.7)), unit)};`
       if (isVerticallyExpanded) {
-        // 纵向扩展键：stage 撑满 wrapper 全部高度
-        style += `width: ${toCssUnit(getKeycapWidthValue(code, -(DSA_EDGE * 1.7)), unit)};`
         style += `height: calc(100% + ${dsaStageMargCss.value} * 2);`
       } else {
-        style += `width: ${toCssUnit(getKeycapWidthValue(code, -(DSA_EDGE * 1.7)), unit)};`
         style += `height: ${dsaStageHeightCss.value};`
       }
       if (isSpace) style += spaceGradient
@@ -343,8 +379,25 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
     const offsetY = (padY / s) * base.value
     const left = keyDef.x * base.value + offsetX
     const top = keyDef.y * base.value + offsetY
-    return `left: ${toCssUnit(left, unit)}; top: ${toCssUnit(top, unit)}; width: ${toCssUnit(w * base.value, unit)}; height: ${toCssUnit(h * base.value, unit)};`
+    let style = `left: ${toCssUnit(left, unit)}; top: ${toCssUnit(top, unit)}; width: ${toCssUnit(w * base.value, unit)}; height: ${toCssUnit(h * base.value, unit)};`
+    // 半高键（笔记本配列的方向键）：GMK/DSA 的边框厚度是绝对值，
+    // 0.66u × 0.5u 的小键里左右各 0.18base 的边缘会吃掉大半个键帽，顶面只剩一条。
+    // 四边边框统一按高度比例收缩，让小键的立体感与普通键保持同一种「薄边」观感。
+    // 这四个变量的默认值在 layoutCssVars（KeyboardLayout 容器）声明，
+    // 这里内联在 wrap 上就近覆盖，才能穿透到消费边框的键帽根元素。
+    if (h < COMPACT_KEY_HEIGHT) {
+      const scale = Math.min(1, h)
+      style += `--nt-kb-gmk-top-border:${toCssUnit(GMK_EDGE * scale * base.value, unit)};`
+      style += `--nt-kb-gmk-bot-border:${toCssUnit(GMK_EDGE * 7 * scale * base.value, unit)};`
+      style += `--nt-kb-gmk-h-border:${toCssUnit(GMK_EDGE * 6 * scale * base.value, unit)};`
+      style += `--nt-kb-dsa-border:${toCssUnit(DSA_EDGE * scale * base.value, unit)};`
+    }
+    return style
   }
+
+  /** 是否为半高键（笔记本配列的倒 T 方向键）：只放键位标识，不显示图标与书签名称 */
+  const isCompactKey = (code: string): boolean =>
+    (findKey(code)?.h ?? 1) < COMPACT_KEY_HEIGHT
 
   // ── 按压位移（随 base size 等比缩放，约 4.3% 基准） ─────────────────────
   const activeTranslateYCss = computed(
@@ -366,10 +419,6 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
     '--nt-kb-bookmark-font-size': keycapBookmarkFontSizeCss.value,
     '--nt-kb-favicon-size': faviconSize.value,
     '--nt-kb-stage-flat-padding': keycapInnerPaddingCss.value,
-    '--nt-kb-gmk-top-border': gmkTopBorderCss.value,
-    '--nt-kb-gmk-h-border': gmkHBorderCss.value,
-    '--nt-kb-gmk-bot-border': gmkBotBorderCss.value,
-    '--nt-kb-dsa-border': dsaBorderCss.value,
     '--nt-kb-border-width': keycapBorderWidthCss.value,
     '--nt-kb-border-color': keycapBorderColor.value,
     '--nt-kb-tactile-height': tactileBumpsHeightCss.value,
@@ -390,6 +439,14 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
     '--nt-kb-shell-color': shellColor.value,
     '--nt-kb-shell-blur': shellBackgroundBlurPx.value,
     '--nt-kb-shell-shadow': shellShadowColor.value,
+    // 立体边框的默认值声明在容器层而不是 keycapCssVars：消费它的
+    // .row__keycap-gmk / .row__keycap-dsa 正是键帽组件的根元素，若在此处
+    // 内联重声明同名变量，元素自身声明会遮蔽 wrap 上紧凑键的缩小覆盖。
+    // 紧凑覆盖见 getLayoutKeyStyle。
+    '--nt-kb-gmk-top-border': gmkTopBorderCss.value,
+    '--nt-kb-gmk-h-border': gmkHBorderCss.value,
+    '--nt-kb-gmk-bot-border': gmkBotBorderCss.value,
+    '--nt-kb-dsa-border': dsaBorderCss.value,
   }))
 
   // ── 返回值 ────────────────────────────────────────────────────────────────
@@ -417,6 +474,7 @@ export const useKeyboardStyle = (unit: Unit, baseSizeOverride?: number) => {
     getEmphasisGroup,
     getEmphasisStyle,
     getLayoutKeyStyle,
+    isCompactKey,
 
     // Shell 尺寸（供调用方计算容器尺寸时使用）
     shellHPaddingCss,

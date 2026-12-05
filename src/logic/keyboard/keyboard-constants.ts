@@ -75,7 +75,6 @@ export {
   KEYBOARD_TYPE_OPTION,
   SPLIT_SPACE_OPTION,
   KEYCAP_TYPE_OPTION,
-  KEYBOARD_NOT_ALLOW_KEYCODE_LIST_FOR_WIDGET,
 } from './keyboard-options'
 
 export const KEYBOARD_CODE_TO_DEFAULT_CONFIG: Record<
@@ -96,9 +95,11 @@ export const KEYBOARD_CODE_TO_DEFAULT_CONFIG: Record<
   F10: { label: 'F10', textAlign: 'center', size: 1 },
   F11: { label: 'F11', textAlign: 'center', size: 1 },
   F12: { label: 'F12', textAlign: 'center', size: 1 },
+  // F13-F16 只出现在 84/87/104 布局的功能行右侧与 MacBook 的指纹位
   F13: { label: 'F13', textAlign: 'center', size: 1 },
   F14: { label: 'F14', textAlign: 'center', size: 1 },
   F15: { label: 'F15', textAlign: 'center', size: 1 },
+  F16: { label: 'F16', textAlign: 'center', size: 1 },
   // 1
   Backquote: { label: '` ~', textAlign: 'center', size: 1 },
   Digit1: { label: '1', textAlign: 'center', size: 1 },
@@ -182,19 +183,19 @@ export const KEYBOARD_CODE_TO_DEFAULT_CONFIG: Record<
   ControlLeft: {
     label: isMacOS ? '⌃' : 'Ctrl',
     alias: 'LCtrl',
-    textAlign: 'left',
+    textAlign: 'right',
     size: 1.25,
   },
   MetaLeft: {
     label: isMacOS ? '⌘' : 'Win',
     alias: 'LMeta',
-    textAlign: 'left',
+    textAlign: 'right',
     size: 1.25,
   },
   AltLeft: {
     label: isMacOS ? '⌥' : 'Alt',
     alias: 'LAlt',
-    textAlign: 'left',
+    textAlign: 'right',
     size: 1.25,
   },
   Space: { label: '', textAlign: 'center', size: 6.25 },
@@ -286,13 +287,13 @@ export const EXPORT_LAYERS = LAYER_FOLDER_NAMES
 export const SPACE_KEYCODE_LIST = ['Space', 'SpaceSplit1', 'SpaceSplit2']
 
 /**
- * 所有标准键位的 code 列表（key104 布局），作为 parseBookmarkFolder 的 keyboardLayout 参数。
+ * 所有布局用到的标准键码全集，作为 parseBookmarkFolder 的 keyboardLayout 参数。
  *
  * 为什么手动维护此列表而非从 layouts 目录动态聚合：
  * 1. 此列表由 SW 端（layer-keymap-builder.ts）使用，layouts 目录依赖 Vue 响应式，
  *    无法在 SW 环境中导入
  * 2. keymap 消费者只按 keymap[code] 查询，不需要知道实际键盘布局的渲染顺序
- * 3. 使用最大键位列表（key104 全集）可覆盖所有可能的 layout 变体（33/61/67/87/96/104 等）
+ * 3. 使用并集（含 F13-F16 这类只出现在 84/87/104 布局里的键）可覆盖所有 layout 变体
  *
  * 维护原则：新增布局时，如果包含以下列表中不存在的标准键码，需要追加到此列表。
  * 注意：不包含 SpaceSplit1/SpaceSplit2，这两个是纯 UI 渲染虚拟码，
@@ -313,6 +314,10 @@ export const ALL_KEYBOARD_CODES = [
   'F10',
   'F11',
   'F12',
+  'F13',
+  'F14',
+  'F15',
+  'F16',
   'PrintScreen',
   'ScrollLock',
   'Pause',

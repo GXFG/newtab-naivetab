@@ -36,10 +36,8 @@ const props = withDefaults(
 )
 
 // ── 样式 composable ──────────────────────────────────────────────────────────
-const { getLayoutKeyStyle, layoutCssVars, base } = useKeyboardStyle(
-  props.unit,
-  props.baseSize,
-)
+const { getLayoutKeyStyle, layoutCssVars, base, isCompactKey } =
+  useKeyboardStyle(props.unit, props.baseSize, () => props.keys)
 
 /** 1 键盘单位对应的实际 CSS 像素数，委托给 unitToPx 统一处理 scaleMode */
 const keyboardUnitToPx = computed(() => unitToPx(base.value, props.unit))
@@ -59,6 +57,9 @@ const SHELL_BORDER_PX = 2
 const containerWidthCss = computed(() => {
   const keyWidth =
     Math.max(...props.keys.map((k) => k.x + (k.w || 1))) * base.value
+  // 与 getFirstRowWidth 保持同一口径：外壳不可见时既没有 padding 也没有 border，
+  // 补了会让容器比键区宽 2×padding，键区整体偏左、右侧空出一截。
+  if (!isShellVisible.value) return keyWidth
   const s = localConfig.keyboardCommon.keycapSize
   const pad =
     (localConfig.keyboardCommon.shellHorizontalPadding / s) * base.value
@@ -67,6 +68,7 @@ const containerWidthCss = computed(() => {
 const containerHeightCss = computed(() => {
   const keyHeight =
     Math.max(...props.keys.map((k) => k.y + (k.h || 1))) * base.value
+  if (!isShellVisible.value) return keyHeight
   const s = localConfig.keyboardCommon.keycapSize
   const pad = (localConfig.keyboardCommon.shellVerticalPadding / s) * base.value
   return keyHeight + 2 * pad + SHELL_BORDER_PX
@@ -235,6 +237,9 @@ const onNameplateMouseDown = (e: MouseEvent, np: TNameplate) => {
       v-for="key of keys"
       :key="key.code"
       class="keyboard-layout__keycap-wrap"
+      :class="{
+        'keyboard-layout__keycap-wrap--compact': isCompactKey(key.code),
+      }"
       :style="getLayoutKeyStyle(key)"
     >
       <!-- 定位板层（shell + plate 均开启时渲染，z-index: -1 置于键帽后方） -->
@@ -296,6 +301,25 @@ const onNameplateMouseDown = (e: MouseEvent, np: TNameplate) => {
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
     }
   }
+}
+
+/* 半高键（笔记本配列的倒 T 方向键）：半键高度放不下图标与书签名称，
+   只保留键位标识并垂直居中，否则 label 会被 flex 推到顶边。 */
+.keyboard-layout__keycap-wrap--compact :deep(.keycap__stage) {
+  justify-content: center;
+}
+
+.keyboard-layout__keycap-wrap--compact :deep(.keycap__icon-area),
+.keyboard-layout__keycap-wrap--compact :deep(.keycap__name) {
+  display: none;
+}
+
+.keyboard-layout__keycap-wrap--compact :deep(.keycap__label) {
+  padding-top: 0;
+  /* 半键高的顶面放不下完整字号的箭头，缩到 78% 才能保证 ↓ 的尾巴不被裁 */
+  font-size: calc(var(--nt-kb-key-font-size) * 0.78);
+  line-height: 1;
+  text-align: center;
 }
 
 /* ── Shell 外壳（isShellVisible = true） ─────────────────────────────────── */

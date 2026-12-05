@@ -113,6 +113,7 @@ export const key67: TKeyboardDefinition = {
       textAlign: 'right',
     },
     { code: 'ArrowUp', x: 14, y: 3 },
+    // Fn 收窄为 1u，默认的左对齐会把字符压到左缘，刻意居中
     { code: 'Fn', x: 15, y: 3, w: 1, textAlign: 'center' },
     // Row 4
     {
@@ -121,7 +122,7 @@ export const key67: TKeyboardDefinition = {
       y: 4,
       w: 1.25,
       label: isMacOS ? '⌃' : 'Ctrl',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'MetaLeft',
@@ -129,7 +130,7 @@ export const key67: TKeyboardDefinition = {
       y: 4,
       w: 1.25,
       label: isMacOS ? '⌘' : 'Win',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     {
       code: 'AltLeft',
@@ -137,7 +138,7 @@ export const key67: TKeyboardDefinition = {
       y: 4,
       w: 1.25,
       label: isMacOS ? '⌥' : 'Alt',
-      textAlign: 'left',
+      textAlign: 'right',
     },
     { code: 'Space', x: 3.75, y: 4, w: 6.25 },
     {
