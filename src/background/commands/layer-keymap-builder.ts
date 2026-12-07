@@ -12,7 +12,7 @@
 import { log } from '@/logic/utils/common'
 import { parseBookmarkFolder } from '@/logic/bookmark/parser'
 import {
-  ALL_KEYBOARD_CODES,
+  KEYMAP_PARSE_CODES,
   SYSTEM_KEYMAP_STORAGE_KEY,
   ACTIVE_LAYER_STORAGE_KEY,
 } from '@/logic/keyboard/keyboard-constants'
@@ -49,7 +49,7 @@ export const buildAndSaveLayerKeymap = async (
   try {
     const result = await parseBookmarkFolder(
       layer.sourceFolderPath,
-      ALL_KEYBOARD_CODES,
+      KEYMAP_PARSE_CODES,
     )
 
     const keymap = Object.fromEntries(

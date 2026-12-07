@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import * as layouts from '@/logic/keyboard/layouts'
-import { ALL_KEYBOARD_CODES } from '@/logic/keyboard/keyboard-constants'
+import {
+  ALL_KEYBOARD_CODES,
+  VIRTUAL_KEY_CODES,
+} from '@/logic/keyboard/keyboard-constants'
 
 /**
  * 布局几何回归测试。
@@ -10,12 +13,10 @@ import { ALL_KEYBOARD_CODES } from '@/logic/keyboard/keyboard-constants'
  */
 
 /**
- * 渲染虚拟码：浏览器不产生对应 KeyboardEvent——Fn 的书签只能鼠标点击触发。
- * Fn 不在 ALL_KEYBOARD_CODES 里，但该列表只用于 SW 端切层 keymap 构建；
- * newtab 前端解析用当前布局键位列表（含 Fn），绑定正常保留。
+ * 合法键码 = 标准键码 + 渲染虚拟码（Fn 等浏览器不派发 KeyboardEvent 的键帽）。
+ * 两者在 keyboard-constants.ts 里分开维护，此处取并集校验布局数据。
  */
-const VIRTUAL_CODES = ['Fn']
-const VALID_CODES = new Set([...ALL_KEYBOARD_CODES, ...VIRTUAL_CODES])
+const VALID_CODES = new Set([...ALL_KEYBOARD_CODES, ...VIRTUAL_KEY_CODES])
 
 const presets = Object.entries(layouts) as [string, TKeyboardDefinition][]
 

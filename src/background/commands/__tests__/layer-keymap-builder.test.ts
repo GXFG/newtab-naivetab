@@ -140,4 +140,20 @@ describe('buildAndSaveLayerKeymap — 标志位退出路径（ADR 0004）', () =
 
     expect(result.KeyW.name).toBe('')
   })
+
+  it('解析键位白名单包含渲染虚拟码（Fn / SpaceSplit1 / SpaceSplit2）', async () => {
+    // 回归：SW 写出的 keymap 会整份覆盖 newtab 的 state.systemKeymap，且 newtab
+    // 收到变更不会按布局重解析。白名单若只有标准键码，切层后 Fn / SpaceSplit
+    // 键帽上的书签会凭空消失（只能展示标准 Space 的书签）。
+    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1' }]
+    parseBookmarkFolder.mockResolvedValue({ entries: [] })
+
+    await buildAndSaveLayerKeymap(0)
+
+    const codes = parseBookmarkFolder.mock.calls[0][1] as string[]
+    for (const code of ['Fn', 'SpaceSplit1', 'SpaceSplit2']) {
+      expect(codes, `白名单缺少渲染虚拟码 ${code}`).toContain(code)
+    }
+    expect(codes).toContain('Space')
+  })
 })
