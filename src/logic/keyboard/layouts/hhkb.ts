@@ -62,7 +62,7 @@ export const hhkb: TKeyboardDefinition = {
       y: 2,
       w: 1.75,
       label: isMacOS ? 'control' : 'Control',
-      textAlign: 'right',
+      textAlign: 'left',
     },
     { code: 'KeyA', x: 1.75, y: 2 },
     { code: 'KeyS', x: 2.75, y: 2 },

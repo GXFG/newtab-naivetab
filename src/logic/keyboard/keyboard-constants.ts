@@ -287,7 +287,7 @@ export const EXPORT_LAYERS = LAYER_FOLDER_NAMES
 export const SPACE_KEYCODE_LIST = ['Space', 'SpaceSplit1', 'SpaceSplit2']
 
 /**
- * 所有布局用到的标准键码全集，作为 parseBookmarkFolder 的 keyboardLayout 参数。
+ * 所有布局用到的标准键码全集（即浏览器 KeyboardEvent.code 的并集）。
  *
  * 为什么手动维护此列表而非从 layouts 目录动态聚合：
  * 1. 此列表由 SW 端（layer-keymap-builder.ts）使用，layouts 目录依赖 Vue 响应式，
@@ -296,9 +296,8 @@ export const SPACE_KEYCODE_LIST = ['Space', 'SpaceSplit1', 'SpaceSplit2']
  * 3. 使用并集（含 F13-F16 这类只出现在 84/87/104 布局里的键）可覆盖所有 layout 变体
  *
  * 维护原则：新增布局时，如果包含以下列表中不存在的标准键码，需要追加到此列表。
- * 注意：不包含 SpaceSplit1/SpaceSplit2，这两个是纯 UI 渲染虚拟码，
- * 浏览器的 KeyboardEvent.code 永远不会生成这两个值（按下空格始终生成 'Space'），
- * 因此不需要包含在此列表中。
+ * 不含渲染虚拟码（Fn / SpaceSplit1 / SpaceSplit2，见 VIRTUAL_KEY_CODES）；
+ * 要「键帽上所有可绑书签的 code」时用 KEYMAP_PARSE_CODES，别直接拿这个列表去解析。
  */
 export const ALL_KEYBOARD_CODES = [
   'Escape',
@@ -410,6 +409,22 @@ export const ALL_KEYBOARD_CODES = [
   'Numpad0',
   'NumpadDecimal',
 ]
+
+/**
+ * 渲染虚拟码：布局里真实存在键帽、可绑定书签，但浏览器永远不会派发对应的
+ * KeyboardEvent（空格永远是 'Space'，Fn 由系统/固件消费），只能鼠标点击触发。
+ *
+ * 它们的绑定同样必须进 keymap：SW 切层重建的 keymap 是「整份覆盖」——newtab 端
+ * 收到 storage 变更只替换 state.systemKeymap，不会用布局列表重解析（bookmark-state.ts），
+ * 所以这里漏掉谁，那个键帽的书签在切层后就会凭空消失。
+ */
+export const VIRTUAL_KEY_CODES = ['Fn', 'SpaceSplit1', 'SpaceSplit2']
+
+/**
+ * SW 端切层构建 keymap 时传给 parseBookmarkFolder 的键位白名单：
+ * 标准键码 + 渲染虚拟码。newtab 前端解析不用此列表，用当前布局的键位列表。
+ */
+export const KEYMAP_PARSE_CODES = [...ALL_KEYBOARD_CODES, ...VIRTUAL_KEY_CODES]
 
 /**
  * 允许作为快捷键主键的按键 code（ALL_KEYBOARD_CODES 的子集）。

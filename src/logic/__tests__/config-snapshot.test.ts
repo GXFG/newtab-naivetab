@@ -837,8 +837,15 @@ describe.each(fixtures)('配置兼容性快照: $name', ({ data: fixture }) => {
 
   // 迁移链重构的等价性基线：迁移结果必须与重构前逐字节一致。
   // 任何字段层面的漂移（多赋值、漏 delete）都会在这里暴露。
+  //
+  // 先剔除 general.version 再快照：它由 package.json 的 version 写入（见上方
+  // window.appVersion 注入），每次发版必变，留着会让快照发版必红，逼人习惯性
+  // 跑 -u，真正的字段漂移反而被淹没。它的值已由「版本号升级到目标版本」
+  // 精确断言，此处只负责锁字段结构。
   it('迁移结果与基线快照一致', () => {
     handleAppUpdate()
-    expect(JSON.parse(JSON.stringify(localConfig))).toMatchSnapshot()
+    const snapshot = JSON.parse(JSON.stringify(localConfig))
+    delete snapshot.general.version
+    expect(snapshot).toMatchSnapshot()
   })
 })
