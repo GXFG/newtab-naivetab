@@ -20,9 +20,9 @@ export const getKeycapName = (keyCode: string) => {
   return getBookmarkConfigName(keyCode)
 }
 
-export const getKeycapUrl = (keyCode: string) => {
-  return getBookmarkConfigUrl(keyCode)
-}
+/** 键帽 URL：展示时查当前激活层，分层快捷键触发时传 layerIndex 查指定层 */
+export const getKeycapUrl = (keyCode: string, layerIndex?: number) =>
+  getBookmarkConfigUrl(keyCode, layerIndex)
 
 /**
  * 延迟重置按键视觉反馈（用于 openPage 导航场景）。
@@ -65,11 +65,4 @@ export const openPage = (
   }
   keyboardState.isLoadPageLoading = true
   window.location.href = url
-}
-
-export const handlePressKeycap = (keyCode: string) => {
-  keyboardState.currSelectKeyCode = keyCode
-  setTimeout(() => {
-    keyboardState.currSelectKeyCode = ''
-  }, KEYCAP_ACTIVE_DURATION)
 }

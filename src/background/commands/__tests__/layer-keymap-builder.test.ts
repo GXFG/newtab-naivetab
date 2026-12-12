@@ -1,159 +1,94 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import {
-  SYSTEM_KEYMAP_STORAGE_KEY,
-  ACTIVE_LAYER_STORAGE_KEY,
-} from '@/logic/keyboard/keyboard-constants'
+import type { TLayerConfig } from '@/common/widget-constants'
 
 /**
- * layer-keymap-builder.test.ts — 守住 ADR 0004 的退出路径约束
+ * layer-keymap-builder.test.ts — SW 端分层 keymap 的构建与写入
  *
- * `isBuildingLayerKeymap` 一旦漏清，书签快捷键会被**永久**拦截：
- * 标志位在 SW 侧，刷新页面不恢复，用户只能重启浏览器。
- *
- * 关键是两条路径的方向相反，所以两边都要断言：
- * - 不写 storage 的路径（层未配置 / 解析抛错）必须自己清；
- * - 成功路径**不能**清，要等 config/cache.ts 的 onChanged 释放，
- *   确保新的 systemKeymap 已经写进缓存，否则会留出读到旧 keymap 的窗口。
- *
- * 只测"清了"而不管"不该清的不清"，等于漏掉后半条约束。
+ * 与旧版（ADR 0004）的区别：切层不再重建 keymap，「冷却标志位」整套机制已删除，
+ * 所以这里不再断言标志位，只关心三条：「构建范围」「异常时保留旧数据」
+ * 「配置没读到时不要拿默认值覆盖」。
  */
 
-const { state, buildLayerKeymapComplete, parseBookmarkFolder } = vi.hoisted(
-  () => ({
-    state: {
-      layers: [] as { sourceFolderPath: string }[],
-      configMissing: false,
-    },
-    buildLayerKeymapComplete: vi.fn(),
-    parseBookmarkFolder: vi.fn(),
-  }),
-)
-
-vi.mock('@/background/config/cache', () => ({
-  getCachedKeyboardBookmarkConfig: () =>
-    state.configMissing ? undefined : { layers: state.layers },
-  buildLayerKeymapComplete,
+const { state, buildLayerKeymaps, saveLayerKeymaps } = vi.hoisted(() => ({
+  state: {
+    source: 1,
+    layers: [] as TLayerConfig[],
+    configReady: true,
+  },
+  buildLayerKeymaps: vi.fn(),
+  saveLayerKeymaps: vi.fn(),
 }))
 
-vi.mock('@/logic/bookmark/parser', () => ({ parseBookmarkFolder }))
+vi.mock('@/background/config/cache', () => ({
+  getCachedKeyboardBookmarkConfig: () => ({ source: state.source }),
+  getCachedKeyboardBookmarkLayers: () => state.layers,
+  getIsKeyboardBookmarkConfigReady: () => state.configReady,
+}))
+
+vi.mock('@/background/config/init-guard', () => ({
+  waitInitialized: () => Promise.resolve(),
+}))
+
+vi.mock('@/logic/keyboard/keymap-builder', () => ({
+  buildLayerKeymaps,
+  saveLayerKeymaps,
+}))
 
 vi.mock('@/logic/utils/common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/logic/utils/common')>()),
   log: vi.fn(),
 }))
 
-import { buildAndSaveLayerKeymap } from '../layer-keymap-builder'
+import { buildAndSaveLayerKeymaps } from '../layer-keymap-builder'
 
-describe('buildAndSaveLayerKeymap — 标志位退出路径（ADR 0004）', () => {
+describe('buildAndSaveLayerKeymaps', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    state.layers = []
-    state.configMissing = false
+    state.source = 1
+    state.configReady = true
+    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1', modifiers: [] }]
   })
 
-  it('层未配置：清标志位，不写 storage', async () => {
-    state.layers = [{ sourceFolderPath: '' }]
+  it('浏览器书签源：构建全部层并整份写入 storage', async () => {
+    buildLayerKeymaps.mockResolvedValue({
+      '0': { KeyQ: { url: 'https://example.com', name: 'Example' } },
+    })
 
-    const result = await buildAndSaveLayerKeymap(0)
+    await buildAndSaveLayerKeymaps()
 
-    expect(result).toEqual({})
-    expect(buildLayerKeymapComplete).toHaveBeenCalledTimes(1)
+    expect(buildLayerKeymaps).toHaveBeenCalledWith(state.layers)
+    expect(saveLayerKeymaps).toHaveBeenCalledWith({
+      '0': { KeyQ: { url: 'https://example.com', name: 'Example' } },
+    })
+  })
+
+  it('内部书签源：写空对象，清掉残留的系统 keymap', async () => {
+    state.source = 2
+
+    await buildAndSaveLayerKeymaps()
+
+    expect(buildLayerKeymaps).not.toHaveBeenCalled()
+    expect(saveLayerKeymaps).toHaveBeenCalledWith({})
+  })
+
+  it('构建抛错时不写 storage，保留上一次的数据', async () => {
+    buildLayerKeymaps.mockRejectedValue(new Error('bookmarks unavailable'))
+
+    await buildAndSaveLayerKeymaps()
+
+    expect(saveLayerKeymaps).not.toHaveBeenCalled()
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
 
-  it('配置尚未加载（cache 返回 undefined）：按未配置处理，清标志位', async () => {
-    state.configMissing = true
+  it('配置没读到时跳过：默认 layers 全空，不能拿它把已有 keymap 覆盖成 {}', async () => {
+    // sync 读取失败/超时后 cache 停在默认值，此时 layers 全是空路径，
+    // buildLayerKeymaps 会「成功」返回 {}
+    state.configReady = false
+    state.layers = [{ sourceFolderPath: '', modifiers: [] }]
 
-    const result = await buildAndSaveLayerKeymap(0)
+    await buildAndSaveLayerKeymaps()
 
-    expect(result).toEqual({})
-    expect(buildLayerKeymapComplete).toHaveBeenCalledTimes(1)
-    expect(chrome.storage.local.set).not.toHaveBeenCalled()
-  })
-
-  it('层索引越界（layers 里没有这一层）：清标志位，不写 storage', async () => {
-    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1' }]
-
-    const result = await buildAndSaveLayerKeymap(3)
-
-    expect(result).toEqual({})
-    expect(buildLayerKeymapComplete).toHaveBeenCalledTimes(1)
-    expect(chrome.storage.local.set).not.toHaveBeenCalled()
-  })
-
-  it('解析抛错（如书签权限未授予）：清标志位，不写 storage', async () => {
-    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1' }]
-    parseBookmarkFolder.mockRejectedValue(new Error('bookmarks unavailable'))
-
-    const result = await buildAndSaveLayerKeymap(0)
-
-    expect(result).toEqual({})
-    expect(buildLayerKeymapComplete).toHaveBeenCalledTimes(1)
-    expect(chrome.storage.local.set).not.toHaveBeenCalled()
-  })
-
-  it('成功路径：不清标志位（交给 onChanged），keymap 与 activeLayer 一次写入', async () => {
-    state.layers = [
-      { sourceFolderPath: 'NaiveTab/layer1' },
-      { sourceFolderPath: 'NaiveTab/layer2' },
-    ]
-    parseBookmarkFolder.mockResolvedValue({
-      entries: [{ code: 'KeyQ', url: 'https://example.com', name: 'Example' }],
-    })
-
-    const result = await buildAndSaveLayerKeymap(1)
-
-    expect(result).toEqual({
-      KeyQ: { url: 'https://example.com', name: 'Example' },
-    })
-    expect(buildLayerKeymapComplete).not.toHaveBeenCalled()
-    expect(chrome.storage.local.set).toHaveBeenCalledTimes(1)
-    expect(chrome.storage.local.set).toHaveBeenCalledWith({
-      [SYSTEM_KEYMAP_STORAGE_KEY]: {
-        KeyQ: { url: 'https://example.com', name: 'Example' },
-      },
-      [ACTIVE_LAYER_STORAGE_KEY]: 1,
-    })
-  })
-
-  it('书签文件夹被删除（解析返回空）：仍走成功路径，写空 keymap，不清标志位', async () => {
-    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1' }]
-    parseBookmarkFolder.mockResolvedValue({ entries: [] })
-
-    const result = await buildAndSaveLayerKeymap(0)
-
-    expect(result).toEqual({})
-    expect(buildLayerKeymapComplete).not.toHaveBeenCalled()
-    expect(chrome.storage.local.set).toHaveBeenCalledWith({
-      [SYSTEM_KEYMAP_STORAGE_KEY]: {},
-      [ACTIVE_LAYER_STORAGE_KEY]: 0,
-    })
-  })
-
-  it('name 缺失时回落为空字符串，不传 undefined', async () => {
-    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1' }]
-    parseBookmarkFolder.mockResolvedValue({
-      entries: [{ code: 'KeyW', url: 'https://example.org' }],
-    })
-
-    const result = await buildAndSaveLayerKeymap(0)
-
-    expect(result.KeyW.name).toBe('')
-  })
-
-  it('解析键位白名单包含渲染虚拟码（Fn / SpaceSplit1 / SpaceSplit2）', async () => {
-    // 回归：SW 写出的 keymap 会整份覆盖 newtab 的 state.systemKeymap，且 newtab
-    // 收到变更不会按布局重解析。白名单若只有标准键码，切层后 Fn / SpaceSplit
-    // 键帽上的书签会凭空消失（只能展示标准 Space 的书签）。
-    state.layers = [{ sourceFolderPath: 'NaiveTab/layer1' }]
-    parseBookmarkFolder.mockResolvedValue({ entries: [] })
-
-    await buildAndSaveLayerKeymap(0)
-
-    const codes = parseBookmarkFolder.mock.calls[0][1] as string[]
-    for (const code of ['Fn', 'SpaceSplit1', 'SpaceSplit2']) {
-      expect(codes, `白名单缺少渲染虚拟码 ${code}`).toContain(code)
-    }
-    expect(codes).toContain('Space')
+    expect(buildLayerKeymaps).not.toHaveBeenCalled()
+    expect(saveLayerKeymaps).not.toHaveBeenCalled()
   })
 })

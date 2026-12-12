@@ -2,19 +2,22 @@
  * @module cache
  * @description Background 配置缓存 — SW 无法使用 Vue 响应式状态，采用启动时加载 + onChanged 自动更新模式。
  * @dependencies config/defaults.ts（默认值）、config/compress.ts（parseStoredData）
- * @consumers commands/registry.ts（execSwCommand 读取缓存）、messaging/port-manager.ts（层切换冷却检查）
+ * @consumers commands/registry.ts（execSwCommand 读取缓存）、messaging/port-manager.ts（按层取 keymap）
  * @pitfalls
  *   - onChanged 监听器必须返回 Promise（见 pitfalls.md），否则 SW 回收会截断异步操作
- *   - 层切换冷却采用 isBuildingLayerKeymap 标志位防护：从 buildAndSaveLayerKeymap 开始到
- *     onChanged 完成期间始终为 true，不依赖具体耗时，无间隙
- *   - isBuildingLayerKeymap 通过 buildLayerKeymapComplete() 统一清除，避免多路径遗漏
+ *   - 分层 keymap 与 activeLayer 是两份独立缓存：按键由修饰键决定层，不存在"切层瞬间读到旧层"的窗口，
+ *     所以取消了过去的 isBuildingLayerKeymap 冷却标志
+ *   - 读配置失败时 cache 停在默认值，拿它重建 keymap 会写出 {}：重建方先看 getIsKeyboardBookmarkConfigReady
  *   - SW 和 CS 各自独立解析 gzip 配置，不通过 SW 广播分发（postMessage 开销与 gzip 解压同量级）
  * @see docs/architecture/background-modules.md#config/cache-配置缓存
  */
 import { defaultConfig, KEYBOARD_COMMAND_CONFIG } from '@/logic/config/defaults'
 import { log } from '@/logic/utils/common'
 import { parseStoredData } from '@/logic/config/compress'
-import { SYSTEM_KEYMAP_STORAGE_KEY } from '@/logic/keyboard/keyboard-constants'
+import {
+  ACTIVE_LAYER_STORAGE_KEY,
+  SYSTEM_KEYMAPS_STORAGE_KEY,
+} from '@/logic/keyboard/keyboard-constants'
 
 const CONFIG_LOAD_TIMEOUT_MS = 5000
 
@@ -25,62 +28,21 @@ let cachedKeyboardBookmarkConfig = JSON.parse(
 ) as typeof defaultConfig.keyboardBookmark
 cachedKeyboardBookmarkConfig.keymap = {}
 
+/**
+ * bookmark 配置是否已真正读到（解析成功，或确认 storage 里没有配置）。
+ *
+ * 读取失败/超时后 cache 仍是默认值（layers 全空），拿它重建会把用户 keymap 覆盖成 {}。
+ */
+let isKeyboardBookmarkConfigReady = false
+
 let bookmarkConfigLoadingPromise: Promise<void> | null = null
 
-// ── 书签层切换冷却 ──────────────────────────────────────────────────────────
+// ── 分层 keymap 缓存（source=1，来自 chrome.storage.local）─────────────────
 
-/**
- * 层切换冷却控制，采用 isBuildingLayerKeymap 标志位防护。
- *
- * 问题背景：
- * buildAndSaveLayerKeymap() 是 async，内部 await parseBookmarkFolder() 会读取
- * chrome.bookmarks 树（可能数百 ms），之后才执行 chrome.storage.local.set()。
- * cachedSystemKeymap 的更新只在 onChanged 中完成。
- *
- * 从命令触发到 onChanged 之间（含整个异步解析期），cachedSystemKeymap 是旧的，
- * 书签快捷键必须被拦截。
- *
- * 防护机制：
- * isBuildingLayerKeymap 标志位从 buildAndSaveLayerKeymap 开始到
- * onChanged 完成期间始终为 true，不依赖具体耗时，无间隙。
- * 清除统一通过 buildLayerKeymapComplete() 函数，避免多路径遗漏。
- *
- * 异常安全：isBuildingLayerKeymap 通过 buildLayerKeymapComplete() 统一清除，
- * 该函数在两条路径调用：
- * - 成功路径：onChanged 中，storage 写入完成后调用。
- * - 非成功路径（层未配置提前返回、解析异常）：buildAndSaveLayerKeymap 中调用。
- *   这两种情况均不写入 storage、不触发 onChanged，必须自行清除，
- *   否则标志位永久为 true，所有书签快捷键被拦截。
- *
- * 超时保护说明：
- * chrome.bookmarks.getTree() 是浏览器内置 API，有内置超时机制。
- * SW 的 init-guard 也有 10s 超时兜底。即使极端情况下标志位未被清除，
- * 用户修改任意书签或切层到已配置的层都会触发 onChanged，自动清除标志位。
- */
-let isBuildingLayerKeymap = false
+let cachedSystemKeymaps: Record<string, Record<string, TBookmarkEntry>> = {}
 
-export const markLayerKeymapBuilding = () => {
-  isBuildingLayerKeymap = true
-}
-
-/**
- * 统一清除层构建标志位。
- * 在 onChanged 中（成功路径）和 buildAndSaveLayerKeymap 异常/提前返回（非成功路径）调用。
- */
-export const buildLayerKeymapComplete = () => {
-  isBuildingLayerKeymap = false
-}
-
-/**
- * 检查是否在层切换冷却期内（由 port-manager.ts 处理书签快捷键时调用）。
- */
-export const isInLayerSwitchCooldown = () => {
-  return isBuildingLayerKeymap
-}
-
-// ── 系统书签 keymap 缓存（source=1，来自 chrome.storage.local）─────────────
-
-let cachedSystemKeymap: Record<string, TBookmarkEntry> = {}
+/** 当前激活层，只用于共用模式（修饰键作用于当前层）与切层反馈 */
+let cachedActiveLayer = 0
 
 // ── KeyboardCommand 配置缓存 ──────────────────────────────────────────────
 
@@ -102,6 +64,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       const p = parseStoredData(raw)
         .then((parsed) => {
           cachedKeyboardBookmarkConfig = parsed.data
+          isKeyboardBookmarkConfigReady = true
           log('KeyboardBookmark config updated')
         })
         .catch((e) => {
@@ -113,6 +76,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
         JSON.stringify(defaultConfig.keyboardBookmark),
       )
       cachedKeyboardBookmarkConfig.keymap = {}
+      isKeyboardBookmarkConfigReady = true
       log('KeyboardBookmark config removed, reset to defaults')
     }
   }
@@ -138,24 +102,17 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     }
   }
 
-  // source=1 的 keymap 存储在 local 区域
-  if (areaName === 'local' && changes[SYSTEM_KEYMAP_STORAGE_KEY]) {
-    const newKeymap = changes[SYSTEM_KEYMAP_STORAGE_KEY].newValue as
-      Record<string, TBookmarkEntry> | undefined
-    if (newKeymap) {
-      cachedSystemKeymap = newKeymap
-      buildLayerKeymapComplete()
-      log('System keymap updated from storage.local')
-    } else {
-      cachedSystemKeymap = {}
-      buildLayerKeymapComplete()
-      // 注意：isBuildingLayerKeymap 通过 buildLayerKeymapComplete() 统一清除：
-      // 1. 此处：storage.local.set 成功写入时（keymap 已更新），清除标志位。
-      // 2. buildAndSaveLayerKeymap 中的非成功路径（层未配置提前返回、解析异常）：
-      //    不写入 storage、不触发 onChanged，必须在函数内自行清除。
-      // 两者互不冲突，覆盖所有退出路径。
-      log('System keymap removed from storage.local')
-    }
+  if (areaName === 'local' && changes[SYSTEM_KEYMAPS_STORAGE_KEY]) {
+    const newKeymaps = changes[SYSTEM_KEYMAPS_STORAGE_KEY].newValue as
+      Record<string, Record<string, TBookmarkEntry>> | undefined
+    cachedSystemKeymaps = newKeymaps ?? {}
+    log('System keymaps updated from storage.local')
+  }
+
+  if (areaName === 'local' && changes[ACTIVE_LAYER_STORAGE_KEY]) {
+    const newLayer = changes[ACTIVE_LAYER_STORAGE_KEY].newValue as
+      number | undefined
+    cachedActiveLayer = typeof newLayer === 'number' ? newLayer : 0
   }
 
   if (promises.length > 0) {
@@ -191,6 +148,8 @@ export const loadAndCacheKeyboardBookmarkConfig = (): Promise<void> => {
             } else {
               log('No keyboardBookmark config in storage, using defaults')
             }
+            // 两条分支都拿到了 storage 的真实状态（解析成功 / 确实没有），与超时、异常区分开
+            isKeyboardBookmarkConfigReady = true
           }),
         timeoutPromise,
       ])
@@ -204,19 +163,24 @@ export const loadAndCacheKeyboardBookmarkConfig = (): Promise<void> => {
   return bookmarkConfigLoadingPromise
 }
 
-// ── 加载 system keymap（source=1，来自 chrome.storage.local）─────────────
+// ── 加载分层 keymap 与激活层（source=1，来自 chrome.storage.local）────────
 
-export const loadAndCacheSystemKeymap = async (): Promise<void> => {
+export const loadAndCacheSystemKeymaps = async (): Promise<void> => {
   try {
-    const data = await chrome.storage.local.get(SYSTEM_KEYMAP_STORAGE_KEY)
-    const keymap = data[SYSTEM_KEYMAP_STORAGE_KEY] as
-      Record<string, TBookmarkEntry> | undefined
-    if (keymap) {
-      cachedSystemKeymap = keymap
-      log('System keymap loaded from storage.local')
+    const data = await chrome.storage.local.get([
+      SYSTEM_KEYMAPS_STORAGE_KEY,
+      ACTIVE_LAYER_STORAGE_KEY,
+    ])
+    const keymaps = data[SYSTEM_KEYMAPS_STORAGE_KEY] as
+      Record<string, Record<string, TBookmarkEntry>> | undefined
+    if (keymaps) {
+      cachedSystemKeymaps = keymaps
+      log('System keymaps loaded from storage.local')
     }
+    const activeLayer = data[ACTIVE_LAYER_STORAGE_KEY]
+    if (typeof activeLayer === 'number') cachedActiveLayer = activeLayer
   } catch (e) {
-    log('Load system keymap error', e)
+    log('Load system keymaps error', e)
   }
 }
 
@@ -266,7 +230,13 @@ export const loadAndCacheKeyboardCommandConfig = (): Promise<void> => {
 export const getCachedKeyboardBookmarkConfig = () =>
   cachedKeyboardBookmarkConfig
 export const getCachedKeyboardCommandConfig = () => cachedKeyboardCommandConfig
-export const getCachedSystemKeymap = () => cachedSystemKeymap
+export const getCachedActiveLayer = () => cachedActiveLayer
+export const getIsKeyboardBookmarkConfigReady = () =>
+  isKeyboardBookmarkConfigReady
+
+/** 取指定层的 keymap；未配置的层返回空对象 */
+export const getCachedSystemKeymapForLayer = (layerIndex: number) =>
+  cachedSystemKeymaps[String(layerIndex)] ?? {}
 
 /**
  * 获取当前键盘书签层配置（供 commands/registry.ts 使用）。

@@ -321,4 +321,39 @@ export const MIGRATION_STEPS: MigrationStep[] = [
       }
     },
   },
+  {
+    version: '2.7.5',
+    summary: '书签层支持每层独立修饰键',
+    apply({ config, defaults }) {
+      const bookmark = config.keyboardBookmark
+      // 早期配置可能没有 globalShortcutModifiers，用默认值预填，避免第 1 层拿不到修饰键
+      const sharedModifiers =
+        Array.isArray(bookmark.globalShortcutModifiers) &&
+        bookmark.globalShortcutModifiers.length > 0
+          ? bookmark.globalShortcutModifiers
+          : defaults.keyboardBookmark.globalShortcutModifiers
+      const oldLayers = Array.isArray(bookmark.layers) ? bookmark.layers : []
+
+      // layers 是数组，mergeState 对数组整体替换、不做深合并，
+      // 所以新增的 modifiers 字段必须在这里补，否则每层永远是 undefined。
+      bookmark.layers = Array.from({ length: MAX_LAYERS }, (_, index) => {
+        const layer = oldLayers[index] ?? {}
+        return {
+          sourceFolderPath:
+            typeof layer.sourceFolderPath === 'string'
+              ? layer.sourceFolderPath
+              : index === 0
+                ? DEFAULT_LAYER_SOURCE_FOLDER
+                : '',
+          // 第 1 层继承原全局修饰键，其余层留空：否则默认就是"多层同键"的非法状态
+          modifiers:
+            Array.isArray(layer.modifiers) && layer.modifiers.length > 0
+              ? layer.modifiers
+              : index === 0
+                ? [...sharedModifiers]
+                : [],
+        }
+      })
+    },
+  },
 ]

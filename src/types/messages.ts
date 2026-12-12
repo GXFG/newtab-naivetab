@@ -28,6 +28,11 @@ export interface CsToSwKeydownMessage {
   type: typeof MSG_KEYDOWN
   key: string
   source: 'bookmark' | 'command'
+  /**
+   * 书签按键命中的层索引（由 CS 解析修饰键得到）。
+   * 命令消息不带；老版本 CS 也可能不带，此时 SW 回退到当前激活层。
+   */
+  layerIndex?: number
 }
 
 export interface SwToCsExecuteCommand {
@@ -50,8 +55,8 @@ export interface SwToCsSwitchBookmarkLayer {
 
 /**
  * UI（newtab / popup）→ SW 消息：请求切换书签层。
- * SW 收到后通过原子写入（keymap + activeLayer 一次 set）完成切换，
- * 避免两步写入的中间状态。
+ * 分层 keymap 常驻 storage.local，切层只需写激活层下标，
+ * 因此这里只发一个索引，不再等待 SW 重建 keymap。
  */
 export interface CsToSwSwitchBookmarkLayer {
   type: typeof MSG_SWITCH_BOOKMARK_LAYER_UI

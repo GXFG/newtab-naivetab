@@ -30,10 +30,14 @@
 // - Port 断开后指数退避重连（100ms 起步，上限 1000ms）
 // - 检测到 "Extension context invalidated" 时停止重连，不可恢复
 //
-import { matchShortcut } from '@/logic/shortcut/matcher'
-import { toModifierMask, type TShortcutModifier } from '@/logic/shortcut/utils'
+import { matchShortcut, matchLayerShortcut } from '@/logic/shortcut/matcher'
+import type { TShortcutModifier } from '@/logic/shortcut/utils'
 import { parseStoredData } from '@/logic/config/compress'
-import { SYSTEM_KEYMAP_STORAGE_KEY } from '@/logic/keyboard/keyboard-constants'
+import {
+  ACTIVE_LAYER_STORAGE_KEY,
+  SYSTEM_KEYMAPS_STORAGE_KEY,
+} from '@/logic/keyboard/keyboard-constants'
+import { BookmarkSource, type TLayerConfig } from '@/common/widget-constants'
 import { registerGlobalErrorHandler } from '@/logic/utils/errorHandler'
 import {
   REPEATABLE_SCROLL_COMMANDS,
@@ -86,10 +90,15 @@ const initMain = () => {
   let shortcutInInputElement = false
   let urlBlacklist: string[] = []
   let bookmarkNoModifierMode = false
-  let source = 2 // 数据源：1=浏览器书签，2=扩展内
+  let source: number = BookmarkSource.INTERNAL
+  /** 每层使用独立修饰键（仅浏览器书签源有意义） */
+  let perLayerModifiers = false
+  /** 层配置，只用到 modifiers */
+  let layers: TLayerConfig[] = []
 
-  // -- 系统书签 keymap（source=1 时来自 chrome.storage.local）--
-  let systemKeymap: Record<string, TBookmarkEntry> = {}
+  // -- 系统书签分层 keymap 与激活层（source=1 时来自 chrome.storage.local）--
+  let systemKeymaps: Record<string, Record<string, TBookmarkEntry>> = {}
+  let activeLayer = 0
 
   // -- 命令快捷键运行时状态 --
   let commandKeymap: Record<string, TCommandEntry> = {}
@@ -112,6 +121,8 @@ const initMain = () => {
     urlBlacklist?: string[]
     noModifierMode?: boolean
     source?: number
+    perLayerModifiers?: boolean
+    layers?: TLayerConfig[]
   }) => {
     if (cfg.isEnabled !== undefined) isEnabled = cfg.isEnabled
     if (cfg.isGlobalShortcutEnabled !== undefined)
@@ -125,11 +136,36 @@ const initMain = () => {
     if (cfg.noModifierMode !== undefined)
       bookmarkNoModifierMode = cfg.noModifierMode
     if (cfg.source !== undefined) source = cfg.source
+    if (cfg.perLayerModifiers !== undefined)
+      perLayerModifiers = cfg.perLayerModifiers
+    if (cfg.layers !== undefined) layers = cfg.layers
     debug('bookmark config updated', {
       isEnabled,
       isGlobalShortcutEnabled,
       globalShortcutModifiers,
+      perLayerModifiers,
       keymapCount: Object.keys(keymap).length,
+    })
+  }
+
+  /**
+   * 把解析出的 sync 配置铺进本地缓存（初始加载与 storage 变更共用）。
+   *
+   * 两条入口的默认值必须完全一致：分开写时新增字段容易只补一处，
+   * 漏掉的那条路径上该字段会永远停在初始值（例如先打开页面再改配置）。
+   */
+  const applyBookmarkConfig = (data: any) => {
+    updateConfig({
+      isEnabled: data.isEnabled ?? true,
+      isGlobalShortcutEnabled: data.isGlobalShortcutEnabled ?? true,
+      globalShortcutModifiers: data.globalShortcutModifiers ?? [],
+      shortcutInInputElement: data.shortcutInInputElement ?? false,
+      keymap: data.keymap ?? {},
+      urlBlacklist: data.urlBlacklist ?? [],
+      noModifierMode: data.noModifierMode ?? false,
+      source: data.source ?? BookmarkSource.INTERNAL,
+      perLayerModifiers: data.perLayerModifiers ?? false,
+      layers: data.layers ?? [],
     })
   }
 
@@ -180,16 +216,7 @@ const initMain = () => {
         string | undefined
       if (raw) {
         const parsed = await parseStoredData(raw)
-        updateConfig({
-          isEnabled: parsed.data.isEnabled ?? true,
-          isGlobalShortcutEnabled: parsed.data.isGlobalShortcutEnabled ?? true,
-          globalShortcutModifiers: parsed.data.globalShortcutModifiers ?? [],
-          shortcutInInputElement: parsed.data.shortcutInInputElement ?? false,
-          keymap: parsed.data.keymap ?? {},
-          urlBlacklist: parsed.data.urlBlacklist ?? [],
-          noModifierMode: parsed.data.noModifierMode ?? false,
-          source: parsed.data.source ?? 2,
-        })
+        applyBookmarkConfig(parsed.data)
         debug('bookmark config loaded from storage', {
           isEnabled,
           isGlobalShortcutEnabled,
@@ -203,22 +230,24 @@ const initMain = () => {
       debug('read/parse keyboard storage error', e)
     }
 
-    // 加载系统书签 keymap（source=1，来自 chrome.storage.local）
+    // 加载系统书签分层 keymap 与激活层（source=1，来自 chrome.storage.local）
     try {
-      const localData = await chrome.storage.local.get(
-        SYSTEM_KEYMAP_STORAGE_KEY,
-      )
-      if (localData[SYSTEM_KEYMAP_STORAGE_KEY]) {
-        systemKeymap = localData[SYSTEM_KEYMAP_STORAGE_KEY] as Record<
-          string,
-          TBookmarkEntry
-        >
-        debug('system keymap loaded from storage.local', {
-          keymapCount: Object.keys(systemKeymap).length,
+      const localData = await chrome.storage.local.get([
+        SYSTEM_KEYMAPS_STORAGE_KEY,
+        ACTIVE_LAYER_STORAGE_KEY,
+      ])
+      const storedKeymaps = localData[SYSTEM_KEYMAPS_STORAGE_KEY] as
+        Record<string, Record<string, TBookmarkEntry>> | undefined
+      if (storedKeymaps) {
+        systemKeymaps = storedKeymaps
+        debug('system keymaps loaded from storage.local', {
+          layerCount: Object.keys(systemKeymaps).length,
         })
       }
+      const storedLayer = localData[ACTIVE_LAYER_STORAGE_KEY]
+      if (typeof storedLayer === 'number') activeLayer = storedLayer
     } catch (e) {
-      debug('read/parse system keymap error', e)
+      debug('read/parse system keymaps error', e)
     }
 
     // 加载命令快捷键配置
@@ -273,25 +302,15 @@ const initMain = () => {
       if (keyboardRaw) {
         parseStoredData(keyboardRaw)
           .then((parsed) => {
-            updateConfig({
-              isEnabled: parsed.data.isEnabled ?? true,
-              isGlobalShortcutEnabled:
-                parsed.data.isGlobalShortcutEnabled ?? true,
-              globalShortcutModifiers:
-                parsed.data.globalShortcutModifiers ?? [],
-              shortcutInInputElement:
-                parsed.data.shortcutInInputElement ?? false,
-              keymap: parsed.data.keymap ?? {},
-              urlBlacklist: parsed.data.urlBlacklist ?? [],
-              noModifierMode: parsed.data.noModifierMode ?? false,
-              source: parsed.data.source ?? 2,
-            })
+            applyBookmarkConfig(parsed.data)
           })
           .catch((e) => {
             debug('parse keyboard storage error', e)
           })
       } else if (changes['naive-tab-keyboardBookmark']) {
-        // 配置被删除，重置为默认状态
+        // 配置被删除，重置为默认状态。
+        // 刻意不重置 source：此时 layers 与 keymap 都为空、修饰键也清空，
+        // 无论按哪个数据源查表都不可能命中，等下一次配置写入会一并覆盖。
         updateConfig({
           isEnabled: false,
           isGlobalShortcutEnabled: false,
@@ -300,6 +319,8 @@ const initMain = () => {
           keymap: {},
           urlBlacklist: [],
           noModifierMode: false,
+          perLayerModifiers: false,
+          layers: [],
         })
         debug('bookmark config removed, reset to defaults')
       }
@@ -340,18 +361,24 @@ const initMain = () => {
       }
     }
 
-    // 处理 local 区域的 systemKeymap 变化（source=1）
+    // 处理 local 区域的分层 keymap / 激活层变化（source=1）
     if (areaName === 'local') {
-      const systemKeymapRaw = changes[SYSTEM_KEYMAP_STORAGE_KEY]?.newValue as
-        Record<string, TBookmarkEntry> | undefined
-      if (systemKeymapRaw) {
-        systemKeymap = systemKeymapRaw
-        debug('system keymap updated from storage.local', {
-          keymapCount: Object.keys(systemKeymap).length,
+      const keymapsRaw = changes[SYSTEM_KEYMAPS_STORAGE_KEY]?.newValue as
+        Record<string, Record<string, TBookmarkEntry>> | undefined
+      if (changes[SYSTEM_KEYMAPS_STORAGE_KEY]) {
+        systemKeymaps = keymapsRaw ?? {}
+        debug('system keymaps updated from storage.local', {
+          layerCount: Object.keys(systemKeymaps).length,
         })
-      } else if (changes[SYSTEM_KEYMAP_STORAGE_KEY]) {
-        systemKeymap = {}
-        debug('system keymap removed from storage.local')
+      }
+
+      const layerRaw = changes[ACTIVE_LAYER_STORAGE_KEY]?.newValue as
+        number | undefined
+      // key 被删除（newValue 为 undefined）时保留旧值：CS 是共用模式的选层权威，
+      // 保持用户上次看的层比静默跳回第 1 层更贴近预期。SW 缓存同路径回退 0，
+      // 只影响老版本 CS 没带 layerIndex 时的兜底，不影响实际打开哪一层。
+      if (typeof layerRaw === 'number') {
+        activeLayer = layerRaw
       }
     }
   })
@@ -577,12 +604,16 @@ const initMain = () => {
    * 若确实需要零延迟打开，得改用 `window.open`，且必须先删掉下面的 sendMessage，
    * 否则一次按键会开两个标签页。详见 docs/decisions/0006。
    */
-  const tryDispatchBookmark = (e: KeyboardEvent): boolean => {
+  const tryDispatchBookmark = (
+    e: KeyboardEvent,
+    layerIndex: number,
+  ): boolean => {
     if (swReady && port) {
       port.postMessage({
         type: MSG_KEYDOWN,
         key: e.code,
         source: 'bookmark',
+        layerIndex,
       })
       return true
     }
@@ -591,6 +622,7 @@ const initMain = () => {
         type: MSG_KEYDOWN,
         key: e.code,
         source: 'bookmark',
+        layerIndex,
       })
       return true
     } catch {
@@ -602,8 +634,8 @@ const initMain = () => {
   /**
    * 键盘事件主编排器。
    *
-   * 两套快捷键共享同一个 handler，通过两次 matchShortcut 分别匹配书签和命令。
-   * 命令优先于书签：修饰键冲突时只发送命令消息。
+   * 两套快捷键共享同一个 handler，通过两次匹配分别解析书签和命令。
+   * 命令优先于书签：同一个组合键同时命中命令与该层书签时只发送命令消息。
    * 使用 capture phase (true) 确保在页面脚本之前捕获事件。
    */
   const handleKeydown = (e: KeyboardEvent) => {
@@ -618,15 +650,18 @@ const initMain = () => {
     // about:blank 页面 hostname 为空字符串 ""，不会命中 urlBlacklist
     const hostname = location.hostname
 
-    const bookmarkCode = matchShortcut(
-      e,
-      isEnabled && isGlobalShortcutEnabled,
-      globalShortcutModifiers,
+    const bookmarkMatch = matchLayerShortcut(e, {
+      isEnabled: isEnabled && isGlobalShortcutEnabled,
+      layers,
+      // 内部书签源没有分层文件夹，分层修饰键对它无意义
+      perLayerModifiers: perLayerModifiers && source === BookmarkSource.BROWSER,
+      activeLayer,
+      globalModifiers: globalShortcutModifiers,
       shortcutInInputElement,
       urlBlacklist,
       hostname,
-      bookmarkNoModifierMode,
-    )
+      noModifierMode: bookmarkNoModifierMode,
+    })
     const commandCode = matchShortcut(
       e,
       commandIsEnabled && commandGlobalShortcutEnabled,
@@ -642,34 +677,27 @@ const initMain = () => {
     // 避免拦截页面原生的按键行为（如视频站点的方向键控制进度）。
     const hasCommandBinding =
       commandCode && commandKeymap?.[commandCode]?.command
-    const activeBookmarkKeymap = source === 1 ? systemKeymap : keymap
+    const layerKeymap =
+      source === BookmarkSource.BROWSER
+        ? (systemKeymaps[String(bookmarkMatch?.layerIndex ?? activeLayer)] ??
+          {})
+        : keymap
     const hasBookmarkBinding =
-      bookmarkCode && activeBookmarkKeymap[bookmarkCode]?.url
+      bookmarkMatch && !!layerKeymap[bookmarkMatch.code]?.url
 
     // scroll 命令本地执行，不走 SW
     if (tryLocalScroll(e, commandCode)) return
 
     if (!hasCommandBinding && !hasBookmarkBinding) return
 
-    // 修饰键冲突互斥：当书签和命令使用相同修饰键或同时开启无修饰键模式时，
-    // 只发送命令消息（命令优先）
-    const bmMask = toModifierMask(globalShortcutModifiers)
-    const cmdMask = toModifierMask(commandModifiers)
-    const hasModifierConflict =
-      hasBookmarkBinding &&
-      hasCommandBinding &&
-      ((bmMask === cmdMask &&
-        !bookmarkNoModifierMode &&
-        !commandNoModifierMode) ||
-        (bookmarkNoModifierMode && commandNoModifierMode))
-
     let sent = false
     try {
       if (hasCommandBinding) {
         sent = tryDispatchCommand(e)
       }
-      if (hasBookmarkBinding && !hasModifierConflict) {
-        const bookmarkSent = tryDispatchBookmark(e)
+      // 命令优先：同一组合键同时命中命令与该层书签时不再打开书签
+      if (bookmarkMatch && hasBookmarkBinding && !hasCommandBinding) {
+        const bookmarkSent = tryDispatchBookmark(e, bookmarkMatch.layerIndex)
         sent = sent || bookmarkSent
       }
       if (sent) {

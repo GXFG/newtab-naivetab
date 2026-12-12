@@ -153,8 +153,23 @@ describe('runMigrations 版本门限', () => {
       '2.6.1',
       APP_VERSION,
     )
-    // 2.6.1 → 当前版本：只剩 2.6.2、2.7.0 与 2.7.3
-    expect(applied).toEqual(['2.6.2', '2.7.0', '2.7.3'])
+    // 2.6.1 → 当前版本：只剩 2.6.2、2.7.0、2.7.3 与 2.7.5
+    expect(applied).toEqual(['2.6.2', '2.7.0', '2.7.3', '2.7.5'])
+  })
+
+  it('从上一个已发布版本升级时执行本次新增步骤', () => {
+    const config = seed({})
+    const { applied } = runMigrations(
+      { mode: 'upgrade', config, defaults: defaultConfig, host: noopHost() },
+      '2.7.4',
+      APP_VERSION,
+    )
+    // 回归护栏：门限是「严格小于」，步骤 version 若写成上一版（2.7.4），
+    // 已升到 2.7.4 的用户会被整步跳过，第 1 层拿不到继承的修饰键
+    expect(applied).toContain('2.7.5')
+    expect(config.keyboardBookmark.layers[0].modifiers.length).toBeGreaterThan(
+      0,
+    )
   })
 
   it('已是最新版本时零步骤（幂等）', () => {

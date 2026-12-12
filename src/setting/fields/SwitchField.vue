@@ -8,7 +8,8 @@ const props = withDefaults(
     tipContent?: string
     tipLink?: string
     disabled?: boolean
-    warningMessage?: string
+    /** 透传给 SettingFormItem，支持单条或多条 */
+    warningMessage?: string | string[]
   }>(),
   {
     tipContent: undefined,

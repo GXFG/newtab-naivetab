@@ -25,7 +25,8 @@ src/background/
 
 ```
 SW 加载（同步 < 1ms，listener 注册完成）
-  ├── waitInitialized()         并发加载双配置 + system keymap，10s 超时兜底
+  ├── waitInitialized()         并发加载双配置 + 分层 keymap/激活层，10s 超时兜底
+  ├── setupKeymapWatchers()     书签变更 / 配置变更时重建分层 keymap
   ├── reinjectContentScripts()  并发注入 CS 到已有页面
   ├── initLayerToast(portMap)
   └── setupPortManager()        注册 onConnect / onMessage
@@ -41,11 +42,11 @@ SW 加载（同步 < 1ms，listener 注册完成）
 
 SW 用不了 Vue 响应式，改为「启动时加载 + `onChanged` 自动刷新」：按键路径直读内存，响应约 0ms。
 
-### 层切换冷却
+缓存里同时维护分层 keymap（`cachedSystemKeymaps`）与激活层（`cachedActiveLayer`）。两者互不依赖：按键由修饰键决定目标层，激活层只服务于共用模式与切层反馈。
 
-用 `isBuildingLayerKeymap` 标志位，而不是时间窗口：从命令触发到 `onChanged` 完成期间始终为 `true`，与具体耗时无关，没有缝隙可钻。
+### 触发分区
 
-标志位有两条清除路径：成功路径在 `onChanged` 里清，失败路径在 `buildAndSaveLayerKeymap` 里清。两条互不冲突，覆盖所有退出路径——**这是必须守住的，漏一条会让书签快捷键永久失灵**（见 [ADR 0004](../decisions/0004-sw-builds-layer-keymap.md)）。
+`onChanged` 分 sync / local 两个区：sync 区的 `naive-tab-keyboard*` 是压缩后的配置字符串，走 `parseStoredData` 异步解压，所以监听器必须返回 Promise（否则 SW 回收会截断）；local 区的分层 keymap 与激活层是普通对象，同步赋值即可。
 
 ## commands/registry 命令注册表
 
@@ -59,25 +60,24 @@ SW 用不了 Vue 响应式，改为「启动时加载 + `onChanged` 自动刷新
 
 ## commands/layer-keymap-builder
 
-构建流程：
+构建流程（与切层完全解耦）：
 
 ```
-命令 / UI 触发 → markLayerKeymapBuilding()（标志位置 true）
-  → parseBookmarkFolder() 读书签树 → 构建 keymap
-  → chrome.storage.local.set({ keymap, activeLayer }) 原子写入
-  → onChanged → cachedSystemKeymap 更新
-  → buildLayerKeymapComplete()
-  → toast
+SW 启动时无数据 / 书签变更（防抖 300ms）/ keyboardBookmark 配置变更
+  → buildAndSaveLayerKeymaps()
+  → buildLayerKeymaps()：一次 getTree，逐层切分
+  → chrome.storage.local.set({ systemKeymaps }) 整份覆盖
+  → 各端 onChanged 同步
 ```
 
-异常分支（层未配置 / 书签权限未授予 / 配额超限）一律清除标志位后返回，不写 storage。为什么必须原子写入、为什么放在 SW，见 [ADR 0004](../decisions/0004-sw-builds-layer-keymap.md)。
+切层命令只写 `ACTIVE_LAYER_STORAGE_KEY`，不触碰 keymap。因此不存在"重建期间读到旧 keymap"的窗口，旧的 `isBuildingLayerKeymap` 冷却标志已整体删除。解析异常时不写入，保留上一次的数据（见 [ADR 0010](../decisions/0010-per-layer-modifier-keys.md)）。
 
 ## main.ts 职责
 
-只做四件事：启动编排（`waitInitialized` + `reinjectContentScripts` 并发）、`setupPortManager(execSwCommand)` 注册 listener、`initLayerToast(portMap)`、`chrome.tabs.onActivated` 追踪最近标签页。业务逻辑不进 main.ts。
+只做五件事：启动编排（`waitInitialized` + `reinjectContentScripts` 并发）、`setupKeymapWatchers()` 注册 keymap 重建触发点、`setupPortManager(execSwCommand)` 注册 listener、`initLayerToast(portMap)`、`chrome.tabs.onActivated` 追踪最近标签页。业务逻辑不进 main.ts。
 
 `reinjectContentScripts` 的三个取舍：`tabs.query({})` 查全部（按 URL 过滤会漏掉 `file://` 与 `about:blank`）；串行 for 循环（大量 tab 时 `Promise.all` 会让浏览器卡顿）；注入失败静默忽略（受限页面失败是预期，记日志只是噪声）。
 
 ## 相关决策
 
-[0004 书签层 keymap 由 SW 构建](../decisions/0004-sw-builds-layer-keymap.md) · [0001 Port 长连接](../decisions/0001-port-over-sendmessage.md)
+[0010 每层独立修饰键 + 全层 keymap 常驻](../decisions/0010-per-layer-modifier-keys.md) · [0004 书签层 keymap 由 SW 构建（部分被取代）](../decisions/0004-sw-builds-layer-keymap.md) · [0001 Port 长连接](../decisions/0001-port-over-sendmessage.md)

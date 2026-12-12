@@ -23,6 +23,7 @@ export const PRESERVE_FIELDS = [
   'isEnabled',
   'isGlobalShortcutEnabled',
   'noModifierMode',
+  'perLayerModifiers',
   'shortcutInInputElement',
   'globalShortcutModifiers',
   'urlBlacklist',
@@ -36,6 +37,11 @@ export const WIDGET_CONFIG = {
   isEnabled: true,
   isGlobalShortcutEnabled: true,
   noModifierMode: false,
+  /**
+   * 每层使用独立修饰键。关闭时所有层共用 globalShortcutModifiers，
+   * 按键作用于当前显示层（旧行为）。
+   */
+  perLayerModifiers: false,
   shortcutInInputElement: true,
   globalShortcutModifiers: ['alt'] as TShortcutModifier[],
   urlBlacklist: [] as string[],
@@ -43,9 +49,13 @@ export const WIDGET_CONFIG = {
   /**
    * 书签层配置，固定 MAX_LAYERS 层。
    * 如需扩展层数量，只需修改 MAX_LAYERS 常量。
+   *
+   * modifiers 只在 perLayerModifiers 打开时生效；默认给第 1 层预填 alt，
+   * 用户打开开关后立刻有一层可用，其余层留空等用户按需分配。
    */
   layers: Array.from({ length: MAX_LAYERS }, (_, i) => ({
     sourceFolderPath: '',
+    modifiers: (i === 0 ? ['alt'] : []) as TShortcutModifier[],
   })) as TLayerConfig[],
   keymap: {
     Digit1: {

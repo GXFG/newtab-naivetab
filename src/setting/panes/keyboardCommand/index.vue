@@ -5,7 +5,7 @@ import { localConfig } from '@/logic/config/state'
 import { getSettingKeyboardSize } from '@/logic/store/style'
 import { currKeyboardConfig } from '@/logic/keyboard/keyboard-layout'
 import { ALLOWED_SET } from '@/logic/keyboard/keyboard-constants'
-import { formatModifierKeys, toModifierMask } from '@/logic/shortcut/utils'
+import { formatModifierKeys, modifiersCollide } from '@/logic/shortcut/utils'
 import { getGlobalModifierTip } from '@/common/i18n'
 import {
   COMMAND_CATEGORIES,
@@ -13,6 +13,7 @@ import {
 } from '@/logic/shortcut/shortcut-command'
 import { ICONS } from '@/logic/constants/icons'
 import { activeKeymap } from '@/logic/keyboard/bookmark-state'
+import { BookmarkSource } from '@/common/widget-constants'
 import { useKeyboardStyle } from '@/composables/useKeyboardStyle'
 import KeyboardLayout from '@/components/KeyboardLayout.vue'
 import KeyboardKeycapDisplay from '@/components/KeyboardKeycapDisplay.vue'
@@ -117,19 +118,41 @@ const getBoundCommandIcon = (code: string): string => {
 const selectedKeyCode = ref<string | null>(null)
 
 /**
- * 修饰键冲突警告：当命令快捷键和书签快捷键使用相同修饰键时提示
+ * 修饰键冲突警告：命令快捷键与书签快捷键使用相同修饰键时提示
+ *
+ * 分层模式下书签有多个组合键，按「任一层相同」判断；共用模式下比较
+ * globalShortcutModifiers（此时它才是实际生效的那份）。
+ *
+ * 按生效值比较（modifiersCollide）：任一方开启无修饰键模式时该方修饰键不占通道，
+ * 此时两边不可能抢同一个组合键，不能提示冲突。
  */
 const modifierConflictWarning = computed(() => {
-  const cmdModifiers = localConfig.keyboardCommand.modifiers
-  const bookmarkModifiers = localConfig.keyboardBookmark.globalShortcutModifiers
-  if (
-    cmdModifiers.length > 0 &&
-    bookmarkModifiers.length > 0 &&
-    toModifierMask(cmdModifiers) === toModifierMask(bookmarkModifiers)
-  ) {
-    return window.$t('keyboardCommand.modifierConflict')
+  const command = localConfig.keyboardCommand
+  const bookmark = localConfig.keyboardBookmark
+  const commandState = {
+    modifiers: command.modifiers,
+    noModifierMode: command.noModifierMode,
   }
-  return ''
+  const isPerLayer =
+    bookmark.source === BookmarkSource.BROWSER && bookmark.perLayerModifiers
+  const hasConflict = isPerLayer
+    ? bookmark.layers.some((layer) =>
+        modifiersCollide(
+          {
+            modifiers: layer.modifiers,
+            noModifierMode: bookmark.noModifierMode,
+          },
+          commandState,
+        ),
+      )
+    : modifiersCollide(
+        {
+          modifiers: bookmark.globalShortcutModifiers,
+          noModifierMode: bookmark.noModifierMode,
+        },
+        commandState,
+      )
+  return hasConflict ? window.$t('keyboardCommand.modifierConflict') : ''
 })
 
 /**
@@ -163,16 +186,6 @@ const noModifierInInputWarning = computed(() => {
     return ''
   }
   return window.$t('keyboardCommand.noModifierInInputWarning')
-})
-
-/**
- * 修饰键相关警告集合（多条独立显示）
- */
-const modifierWarnings = computed(() => {
-  return [
-    modifierConflictWarning.value,
-    noModifierConflictWarning.value,
-  ].filter(Boolean)
 })
 
 /**
@@ -246,20 +259,23 @@ const handleCommandSelect = (cmd: TCommandName) => {
           />
         </SettingFormItem>
 
+        <!-- 同键冲突提示挂在开关上：修饰键行在无修饰键模式下隐藏，挂过去会一起被藏掉 -->
         <SwitchField
           v-model="localConfig.keyboardCommand.noModifierMode"
           :label="$t('keyboardCommand.noModifierMode')"
           :tip-content="$t('keyboardCommand.noModifierModeDesc')"
+          :warning-message="noModifierConflictWarning"
         />
 
+        <!-- 无修饰键模式下修饰键配置不生效，整行隐藏（值保留，关闭模式后恢复） -->
         <SettingFormItem
+          v-if="!localConfig.keyboardCommand.noModifierMode"
           :label="$t('keyboardCommand.globalModifier')"
           :tip-content="getGlobalModifierTip()"
-          :warning-message="modifierWarnings"
+          :warning-message="modifierConflictWarning"
         >
           <GlobalShortcutRecorder
             v-model="localConfig.keyboardCommand.modifiers"
-            :disabled="localConfig.keyboardCommand.noModifierMode"
           />
         </SettingFormItem>
       </template>

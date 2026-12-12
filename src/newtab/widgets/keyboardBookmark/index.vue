@@ -7,13 +7,14 @@ import {
 } from '@/logic/keyboard/keyboard-layout'
 import { localConfig } from '@/logic/config/state'
 import { state as keyboardState } from '@/logic/keyboard/bookmark-state'
-import {
-  openPage,
-  getKeycapUrl,
-  handlePressKeycap,
-} from '@/newtab/widgets/keyboardBookmark/logic'
+import { openPage, getKeycapUrl } from '@/newtab/widgets/keyboardBookmark/logic'
 import { getIsWidgetRender } from '@/logic/store/style'
-import { matchShortcut } from '@/logic/shortcut/matcher'
+import { matchLayerShortcut } from '@/logic/shortcut/matcher'
+import {
+  cachedActiveLayer,
+  getSystemKeymapForLayer,
+} from '@/logic/keyboard/bookmark-state'
+import { BookmarkSource } from '@/common/widget-constants'
 import WidgetWrap from '../WidgetWrap.vue'
 import KeyboardLayout from '@/components/KeyboardLayout.vue'
 import KeyboardKeycapWidget from './KeyboardKeycapWidget.vue'
@@ -25,8 +26,8 @@ const isRender = getIsWidgetRender(WIDGET_CODE)
 
 /**
  * 键盘书签 keydown 处理，作为命令快捷键的兜底处理书签。
- * 使用 matchShortcut 统一匹配（自动处理 isInInputElement、urlBlacklist、e.repeat）。
- * 通过 task 显式优先级保证命令(0)先于书签(10)执行。
+ * 使用 matchLayerShortcut 统一匹配（自动处理 isInInputElement、urlBlacklist、e.repeat），
+ * 并解析出本次按键属于哪一层。通过 task 显式优先级保证命令(0)先于书签(10)执行。
  *
  * isEnabled 为总开关，isGlobalShortcutEnabled 仅控制 CS（普通网页）端是否拦截，
  * newtab 页面内只需检查 isEnabled。
@@ -41,31 +42,40 @@ const keyboardTask = (e: KeyboardEvent) => {
   // 限定当前 layout 可见按键（newtab 端特有，与虚拟键盘 UI 保持一致）
   if (!keyboardCurrentModelAllKeyList.value.includes(e.code)) return
 
-  const bookmarkCode = matchShortcut(
-    e,
-    localConfig.keyboardBookmark.isEnabled,
-    localConfig.keyboardBookmark.globalShortcutModifiers,
-    localConfig.keyboardBookmark.shortcutInInputElement,
-    localConfig.keyboardBookmark.urlBlacklist,
-    location.hostname,
-    localConfig.keyboardBookmark.noModifierMode,
-  )
-  if (!bookmarkCode) return
+  const bookmark = matchLayerShortcut(e, {
+    isEnabled: localConfig.keyboardBookmark.isEnabled,
+    layers: localConfig.keyboardBookmark.layers,
+    // 内部书签源没有分层文件夹，分层修饰键对它无意义
+    perLayerModifiers:
+      localConfig.keyboardBookmark.perLayerModifiers &&
+      localConfig.keyboardBookmark.source === BookmarkSource.BROWSER,
+    activeLayer: cachedActiveLayer.value,
+    globalModifiers: localConfig.keyboardBookmark.globalShortcutModifiers,
+    shortcutInInputElement: localConfig.keyboardBookmark.shortcutInInputElement,
+    urlBlacklist: localConfig.keyboardBookmark.urlBlacklist,
+    hostname: location.hostname,
+    noModifierMode: localConfig.keyboardBookmark.noModifierMode,
+  })
+  if (!bookmark) return
 
-  // 检查书签是否真正绑定了 URL
-  const activeBookmarkKeymap =
-    localConfig.keyboardBookmark.source === 1
-      ? keyboardState.systemKeymap
-      : (localConfig.keyboardBookmark.keymap ?? {})
-  if (!activeBookmarkKeymap[bookmarkCode]?.url) return
+  // 检查按键是否真正绑定了 URL（未绑定的层不应吞掉按键）
+  const keymap =
+    localConfig.keyboardBookmark.source === BookmarkSource.BROWSER
+      ? getSystemKeymapForLayer(bookmark.layerIndex)
+      : localConfig.keyboardBookmark.keymap
+  if (!keymap[bookmark.code]?.url) return
 
-  const url = getKeycapUrl(bookmarkCode)
-  if (url.length === 0) {
-    handlePressKeycap(bookmarkCode)
-  } else {
-    keyboardState.currSelectKeyCode = bookmarkCode
-    openPage(url, false, false, bookmarkCode)
+  // 只有打开当前显示层的书签才做键帽高亮。键帽的名字/图标取的是激活层，
+  // 跨层触发时高亮激活层的同名键会给"高亮了 A、打开了 B"的错误反馈。
+  if (bookmark.layerIndex === cachedActiveLayer.value) {
+    keyboardState.currSelectKeyCode = bookmark.code
   }
+  openPage(
+    getKeycapUrl(bookmark.code, bookmark.layerIndex),
+    false,
+    false,
+    bookmark.code,
+  )
   return true
 }
 

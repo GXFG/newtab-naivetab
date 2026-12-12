@@ -1,3 +1,5 @@
+import type { TShortcutModifier } from '@/logic/shortcut/utils'
+
 /** 最大层数，修改此值会同步影响默认配置、命令注册、迁移等位置 */
 export const MAX_LAYERS = 4
 
@@ -28,6 +30,11 @@ export const LAYER_FOLDER_NAMES = Array.from(
 /** 单个书签层配置 */
 export interface TLayerConfig {
   sourceFolderPath: string
+  /**
+   * 该层的修饰键（仅「每层使用独立修饰键」模式下生效）。
+   * 空数组 = 该层不参与键盘快捷键，只能切过去后用鼠标点击。
+   */
+  modifiers: TShortcutModifier[]
 }
 
 export const WIDGET_CODE_LIST = [

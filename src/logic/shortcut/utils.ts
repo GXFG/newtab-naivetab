@@ -1,8 +1,8 @@
 /**
  * @module shortcut/utils
- * @description 快捷键工具函数 — 域名规范化、URL 黑名单、修饰键位掩码转换、输入元素检测。
+ * @description 快捷键工具函数 — 域名规范化、URL 黑名单、修饰键位掩码转换（含生效掩码判定）、输入元素检测。
  * @dependencies env.ts（isMacOS）
- * @consumers shortcut/matcher.ts、shortcut/shortcut-command.ts
+ * @consumers shortcut/matcher.ts、shortcut/shortcut-command.ts、setting/panes/keyboardCommand、setting/panes/keyboardBookmark
  * @see docs/features/global-shortcut.md
  */
 import { isMacOS } from '@/env'
@@ -53,6 +53,59 @@ export const MODIFIER_BIT: Record<TShortcutModifier, number> = {
 
 export const toModifierMask = (keys: TShortcutModifier[]): number =>
   keys.reduce((mask, key) => mask | (MODIFIER_BIT[key] || 0), 0)
+
+/**
+ * 本次按键事件实际按下的修饰键位掩码，与 toModifierMask 的结果可直接比较。
+ *
+ * 位定义必须取自 MODIFIER_BIT，不要在这里写字面量：分层匹配是「事件掩码 == 配置掩码」
+ * 的精确比较，两套位定义一旦漂移，按键会静默落到错误的层或完全没反应。
+ */
+export const toEventModifierMask = (e: KeyboardEvent): number =>
+  (e.ctrlKey ? MODIFIER_BIT.ctrl : 0) |
+  (e.shiftKey ? MODIFIER_BIT.shift : 0) |
+  (e.altKey ? MODIFIER_BIT.alt : 0) |
+  (e.metaKey ? MODIFIER_BIT.meta : 0)
+
+export interface TModifierState {
+  modifiers?: TShortcutModifier[]
+  noModifierMode?: boolean
+}
+
+/**
+ * 当前模式下真正生效的修饰键掩码；`null` 表示不占用任何组合键通道。
+ *
+ * 两种来源会得到 `null`：开启无修饰键模式（匹配时整段跳过配置里的修饰键，
+ * 但值仍留在配置里，关闭模式后原样恢复），以及未配置修饰键（掩码 0 命中不了任何按键）。
+ *
+ * 凡是「比较两边修饰键」的地方都必须走这里而不是 toModifierMask：
+ * 直接拿原始值比较，会把一份当前不生效的配置算进冲突提示（曾因此误报）。
+ */
+export const effectiveModifierMask = (
+  modifiers: TShortcutModifier[] | undefined,
+  noModifierMode?: boolean,
+): number | null => {
+  if (noModifierMode) return null
+  const mask = toModifierMask(modifiers ?? [])
+  return mask === 0 ? null : mask
+}
+
+/**
+ * 两份配置是否因修饰键相同而可能互相吞键。
+ *
+ * 任一方不占用修饰键通道时恒为 false —— 无修饰键模式与组合键是两条互斥通道
+ * （matcher 在 noModifierMode 下对带修饰键的按键直接返回 null），不会互相抢键。
+ *
+ * 逐层传入时要把书签键盘自己的 noModifierMode 一并注入：层的失效来自键盘的模式，
+ * 不来自层自身的字段，直接传裸 layer 会漏掉这条。
+ */
+export const modifiersCollide = (
+  a: TModifierState,
+  b: TModifierState,
+): boolean => {
+  const maskA = effectiveModifierMask(a.modifiers, a.noModifierMode)
+  const maskB = effectiveModifierMask(b.modifiers, b.noModifierMode)
+  return maskA !== null && maskB !== null && maskA === maskB
+}
 
 export function buildModifierKeys(e: KeyboardEvent): TShortcutModifier[] {
   const keys: TShortcutModifier[] = []

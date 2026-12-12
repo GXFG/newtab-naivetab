@@ -5,21 +5,31 @@
  */
 import { computed } from 'vue'
 import { localConfig } from '@/logic/config/state'
-import { cachedActiveLayer, switchLayer } from '@/logic/keyboard/bookmark-state'
+import {
+  cachedActiveLayer,
+  configuredLayerIndexes,
+  switchLayer,
+} from '@/logic/keyboard/bookmark-state'
 import Tips from '@/components/Tips.vue'
 
 /**
- * 有配置的层列表（sourceFolderPath 非空）
+ * 有配置的层列表（sourceFolderPath 非空）。
+ * "哪些层可切"统一取 configuredLayerIndexes，这里只补 UI 需要的文件夹名。
+ *
+ * 末尾 filter 只挡"路径以 / 结尾"这类异常值：那时 title 为空，
+ * 不挡会渲染成一个点不动的空白标签。
  */
-const configuredLayers = computed(() => {
-  const { layers } = localConfig.keyboardBookmark
-  return layers
-    .map((l, i) => ({
-      index: i,
-      title: (l.sourceFolderPath || '').split('/').pop() || '',
+const configuredLayers = computed(() =>
+  configuredLayerIndexes.value
+    .map((index) => ({
+      index,
+      title:
+        (localConfig.keyboardBookmark.layers[index]?.sourceFolderPath || '')
+          .split('/')
+          .pop() || '',
     }))
-    .filter((l) => l.title)
-})
+    .filter((l) => l.title),
+)
 </script>
 
 <template>

@@ -9,7 +9,7 @@ import {
 } from '@/logic/keyboard/bookmark-state'
 import { localConfig } from '@/logic/config/state'
 import { getSettingKeyboardSize } from '@/logic/store/style'
-import { toModifierMask } from '@/logic/shortcut/utils'
+import { modifiersCollide, toModifierMask } from '@/logic/shortcut/utils'
 import { getGlobalModifierTip } from '@/common/i18n'
 import {
   exportKeymapToBrowser,
@@ -28,7 +28,6 @@ import {
   SettingFormWrap,
   SettingFormItem,
   SettingFormSection,
-  SettingFormInlineRow,
 } from '@/setting/components'
 import { SwitchField } from '@/setting/fields'
 import { showToast } from '@/common/toast'
@@ -46,9 +45,13 @@ const bookmarkSourceList = computed(() => [
 ])
 
 /**
- * Setting 面板打开时加载系统书签，确保下拉列表有数据
+ * Setting 面板打开时加载系统书签，确保下拉列表有数据；
+ * 同时补齐老配置缺失的 layers[].modifiers（数组不参与 mergeState 深合并）
  */
 onMounted(() => {
+  localConfig.keyboardBookmark.layers.forEach((layer) => {
+    if (!Array.isArray(layer.modifiers)) layer.modifiers = []
+  })
   if (localConfig.keyboardBookmark.source === BookmarkSource.BROWSER) {
     getSystemBookmarkForKeyboard()
   }
@@ -101,23 +104,129 @@ watch(
 )
 
 /**
- * 修饰键冲突警告：当书签快捷键和指令键盘使用相同修饰键时提示
+ * 修饰键冲突警告：书签与指令键盘使用同一修饰键时提示。
+ * 只描述共用模式；分层模式下逐层判断（layerModifierWarnings），且承载本警告的行整体隐藏。
+ *
+ * 按生效值比较：任一方开启无修饰键模式时该方修饰键不占通道，此时不构成冲突。
+ *
+ * 指令面板里有一条镜像的警告（各自解释自己这一侧），不要抽成共享组件或去重：
+ * 用户只打开其中一个面板，缺了哪条都少一半信息。文案用「可能导致冲突」是准确的——
+ * 掩码相同只说明抢同一个组合键前缀，两边是否真的绑了同一个键取决于两份 keymap。
  */
 const modifierConflictWarning = computed(() => {
-  const bookmarkModifiers = localConfig.keyboardBookmark.globalShortcutModifiers
-  const cmdModifiers = localConfig.keyboardCommand.modifiers
-  if (
-    bookmarkModifiers.length > 0 &&
-    cmdModifiers.length > 0 &&
-    toModifierMask(bookmarkModifiers) === toModifierMask(cmdModifiers)
-  ) {
-    return window.$t('keyboardBookmark.modifierConflict')
+  const hasConflict = modifiersCollide(
+    {
+      modifiers: localConfig.keyboardBookmark.globalShortcutModifiers,
+      noModifierMode: localConfig.keyboardBookmark.noModifierMode,
+    },
+    {
+      modifiers: localConfig.keyboardCommand.modifiers,
+      noModifierMode: localConfig.keyboardCommand.noModifierMode,
+    },
+  )
+  return hasConflict ? window.$t('keyboardBookmark.modifierConflict') : ''
+})
+
+/** 是否启用"每层独立修饰键"。内部书签源没有分层文件夹，对它无意义 */
+const useLayerModifiers = computed(
+  () =>
+    localConfig.keyboardBookmark.source === BookmarkSource.BROWSER &&
+    localConfig.keyboardBookmark.perLayerModifiers,
+)
+
+const layerModifierMask = (idx: number) =>
+  toModifierMask(localConfig.keyboardBookmark.layers[idx]?.modifiers ?? [])
+
+/** 层行的修饰键列是否出现：分层模式且未开无修饰键模式 */
+const showLayerModifierColumn = computed(
+  () => useLayerModifiers.value && !localConfig.keyboardBookmark.noModifierMode,
+)
+
+/**
+ * 与其他层重复的层索引。
+ *
+ * 重复属于非法配置：按键只能落到其中一层（取索引最小者），
+ * 另一层的组合键等于被静默吃掉，必须提示出来。
+ */
+const duplicateModifierLayers = computed(() => {
+  if (!useLayerModifiers.value) return [] as number[]
+  const byMask = new Map<number, number[]>()
+  localConfig.keyboardBookmark.layers.forEach((layer, idx) => {
+    const mask = toModifierMask(layer.modifiers ?? [])
+    if (mask === 0) return
+    byMask.set(mask, [...(byMask.get(mask) ?? []), idx])
+  })
+  const duplicated: number[] = []
+  for (const list of byMask.values()) {
+    if (list.length > 1) duplicated.push(...list)
   }
-  return ''
+  return duplicated
 })
 
 /**
- * 无修饰键冲突警告：两者都开时提示
+ * 「每层独立修饰键」开关的提示：所有层都没分配修饰键，或同时开了无修饰键模式
+ * （该模式优先于选层，分层组合键不会触发）。
+ */
+const perLayerModifierWarnings = computed(() => {
+  if (!useLayerModifiers.value) return []
+  const warnings: string[] = []
+  const hasAny = localConfig.keyboardBookmark.layers.some(
+    (layer) => toModifierMask(layer.modifiers ?? []) !== 0,
+  )
+  if (!hasAny) {
+    warnings.push(window.$t('keyboardBookmark.layerModifierAllEmpty'))
+  }
+  if (localConfig.keyboardBookmark.noModifierMode) {
+    warnings.push(window.$t('keyboardBookmark.layerModifierNoModifierMode'))
+  }
+  return warnings
+})
+
+const layerModifierWarnings = (idx: number) => {
+  const warnings: string[] = []
+  // 两种模式下 layers[].modifiers 都不参与匹配：共用模式选层只看 globalShortcutModifiers，
+  // 无修饰键模式优先于选层。这两种情况下录制器已隐藏，残留值不该产生告警
+  // （否则会与「该模式优先于选层」的提示互相矛盾）
+  if (!useLayerModifiers.value || localConfig.keyboardBookmark.noModifierMode) {
+    return warnings
+  }
+  const mask = layerModifierMask(idx)
+  if (mask === 0) {
+    // 选了文件夹却没录修饰键：掩码 0 不参与选层匹配，该层书签在键盘上完全打不开。
+    // 没配文件夹的层不提示——它还没进入使用状态，且层行本身已显示「未配置」
+    if (localConfig.keyboardBookmark.layers[idx]?.sourceFolderPath) {
+      warnings.push(window.$t('keyboardBookmark.layerModifierEmpty'))
+    }
+    return warnings
+  }
+  if (duplicateModifierLayers.value.includes(idx)) {
+    warnings.push(window.$t('keyboardBookmark.layerModifierDuplicate'))
+  }
+  // 层的失效来自书签键盘的模式，所以把键盘级的 noModifierMode 注入层配置
+  if (
+    modifiersCollide(
+      {
+        modifiers: localConfig.keyboardBookmark.layers[idx]?.modifiers,
+        noModifierMode: localConfig.keyboardBookmark.noModifierMode,
+      },
+      {
+        modifiers: localConfig.keyboardCommand.modifiers,
+        noModifierMode: localConfig.keyboardCommand.noModifierMode,
+      },
+    )
+  ) {
+    warnings.push(window.$t('keyboardBookmark.layerModifierConflictCmd'))
+  }
+  return warnings
+}
+
+const clearLayerModifier = (idx: number) => {
+  localConfig.keyboardBookmark.layers[idx].modifiers = []
+}
+
+/**
+ * 无修饰键冲突警告：两者都开时提示。
+ * 挂在 noModifierMode 开关上——全局修饰键那一行在分层模式下隐藏，会把它一起藏掉。
  */
 const noModifierConflictWarning = computed(() => {
   if (
@@ -140,16 +249,6 @@ const noModifierInInputWarning = computed(() => {
     return ''
   }
   return window.$t('keyboardBookmark.noModifierInInputWarning')
-})
-
-/**
- * 修饰键相关警告集合（多条独立显示）
- */
-const modifierWarnings = computed(() => {
-  return [
-    modifierConflictWarning.value,
-    noModifierConflictWarning.value,
-  ].filter(Boolean)
 })
 
 /**
@@ -366,11 +465,21 @@ const doExport = async (keymap: Record<string, TBookmarkEntry>) => {
       v-if="localConfig.keyboardBookmark.source === BookmarkSource.BROWSER"
     >
       <!-- 4 个书签层配置 -->
+      <!-- 层相关配置分两处：此处只管文件夹与修饰键，键位绑定在下方键盘区（带层切换器）。
+           不为每层各渲染一套键盘——四份键盘既占空间又要各自处理尺寸，不是遗漏。 -->
       <SettingFormSection
         :title="$t('keyboardBookmark.layerFolders')"
         :icon="ICONS.folderOutline"
         :tip-content="$t('keyboardBookmark.layerFoldersTip')"
       >
+        <!-- 放在本区最前：开关决定下方层行是否出现修饰键录制器，位置在其上方才能看到即时反馈 -->
+        <SwitchField
+          v-model="localConfig.keyboardBookmark.perLayerModifiers"
+          :label="$t('keyboardBookmark.perLayerModifiers')"
+          :tip-content="$t('keyboardBookmark.perLayerModifiersTips')"
+          :warning-message="perLayerModifierWarnings"
+        />
+
         <SettingFormItem v-if="showCreateLayerButton">
           <NTButton
             type="primary"
@@ -384,17 +493,22 @@ const doExport = async (keymap: Record<string, TBookmarkEntry>) => {
           </NTButton>
         </SettingFormItem>
 
-        <template
+        <SettingFormItem
           v-for="(layer, idx) in localConfig.keyboardBookmark.layers"
           :key="idx"
+          :label-width="55"
+          :label="
+            $t('keyboardBookmark.layerN').replace('__n__', String(idx + 1))
+          "
+          :warning-message="layerModifierWarnings(idx)"
         >
-          <SettingFormInlineRow v-if="idx % 2 === 0">
-            <SettingFormItem
-              :label-width="55"
-              :label="
-                $t('keyboardBookmark.layerN').replace('__n__', String(idx + 1))
-              "
-            >
+          <!-- 文件夹与修饰键排同一行：两者是同一层的两个属性，分两行会让 4 层占 8 行、
+               把下方键盘推得太远。分隔线用来区分并列的两个 ✕ 各清哪个字段。 -->
+          <div
+            class="layer-cell"
+            :class="{ 'layer-cell--single': !showLayerModifierColumn }"
+          >
+            <div class="layer-cell__folder">
               <span
                 class="layer-folder-name"
                 @click="showLayerFolderPicker(idx)"
@@ -413,57 +527,32 @@ const doExport = async (keymap: Record<string, TBookmarkEntry>) => {
                 size="small"
                 variant="text"
                 :disabled="!layer.sourceFolderPath"
+                :title="$t('keyboardBookmark.clearFolder')"
                 @click="onClearLayerFolder(idx)"
               >
                 <Icon :icon="ICONS.closeCircleLine" />
               </NTButton>
-            </SettingFormItem>
-            <SettingFormItem
-              v-if="idx + 1 < localConfig.keyboardBookmark.layers.length"
-              :label-width="55"
-              :label="
-                $t('keyboardBookmark.layerN').replace('__n__', String(idx + 2))
-              "
+            </div>
+
+            <!-- 分层修饰键：留空表示该层不响应键盘。无修饰键模式优先于选层，
+                 该模式下整块隐藏（录进去也不会生效，值保留待关闭模式后恢复） -->
+            <div
+              v-if="showLayerModifierColumn"
+              class="layer-cell__modifier"
             >
-              <span
-                class="layer-folder-name"
-                @click="showLayerFolderPicker(idx + 1)"
-              >
-                <template
-                  v-if="
-                    displayFolderName(
-                      localConfig.keyboardBookmark.layers[idx + 1]
-                        .sourceFolderPath,
-                    )
-                  "
-                >
-                  {{
-                    displayFolderName(
-                      localConfig.keyboardBookmark.layers[idx + 1]
-                        .sourceFolderPath,
-                    )
-                  }}
-                </template>
-                <span
-                  v-else
-                  class="layer-folder-name--placeholder"
-                >
-                  {{ $t('keyboardBookmark.notConfigured') }}
-                </span>
-              </span>
+              <GlobalShortcutRecorder v-model="layer.modifiers" />
               <NTButton
                 size="small"
                 variant="text"
-                :disabled="
-                  !localConfig.keyboardBookmark.layers[idx + 1].sourceFolderPath
-                "
-                @click="onClearLayerFolder(idx + 1)"
+                :disabled="!layer.modifiers?.length"
+                :title="$t('keyboardBookmark.clearModifier')"
+                @click="clearLayerModifier(idx)"
               >
                 <Icon :icon="ICONS.closeCircleLine" />
               </NTButton>
-            </SettingFormItem>
-          </SettingFormInlineRow>
-        </template>
+            </div>
+          </div>
+        </SettingFormItem>
       </SettingFormSection>
     </template>
 
@@ -505,16 +594,20 @@ const doExport = async (keymap: Record<string, TBookmarkEntry>) => {
           v-model="localConfig.keyboardBookmark.noModifierMode"
           :label="$t('keyboardBookmark.noModifierMode')"
           :tip-content="$t('keyboardBookmark.noModifierModeDesc')"
+          :warning-message="noModifierConflictWarning"
         />
 
+        <!-- 无修饰键模式下修饰键配置不生效，整行隐藏（值保留，关闭模式后恢复） -->
         <SettingFormItem
+          v-if="
+            !useLayerModifiers && !localConfig.keyboardBookmark.noModifierMode
+          "
           :label="$t('keyboardBookmark.globalModifier')"
           :tip-content="getGlobalModifierTip()"
-          :warning-message="modifierWarnings"
+          :warning-message="modifierConflictWarning"
         >
           <GlobalShortcutRecorder
             v-model="localConfig.keyboardBookmark.globalShortcutModifiers"
-            :disabled="localConfig.keyboardBookmark.noModifierMode"
           />
         </SettingFormItem>
       </template>
@@ -578,13 +671,77 @@ const doExport = async (keymap: Record<string, TBookmarkEntry>) => {
   justify-content: flex-start;
 }
 
-.layer-folder-name {
-  display: inline-flex;
+/**
+ * 两栏等宽：文件夹与修饰键是同一层的两个并列字段，谁都不比谁"更需要宽度"。
+ * 等分后分割线落在正中，两列各自把 ✕ 推到列右缘，行间天然对齐；
+ * 若让文件夹按内容吃满剩余空间，短文件夹名后面会拖出一片空白，右侧反被压窄。
+ *
+ * 修饰键列不出现时（共用模式 / 无修饰键模式）退化成单列，让文件夹吃满整行。
+ */
+.layer-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.layer-cell--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.layer-cell__folder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.layer-cell__modifier {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--nt-gray-medium);
+
+  /*
+   * 让录制器撑满列宽：否则它是内容宽度，各行的组合键文案长短不同
+   * （"Shift + Opt" vs "按下修饰键录制"），录制按钮和后面的 ✕ 会逐行横向漂移，
+   * 看着就是"每行按钮不在同一列"。
+   * 命中的是子组件根节点（GlobalShortcutRecorder 的 .recorder__row），不是内部文案块。
+   */
+  > :first-child {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /*
+   * 文案改为左对齐（组件默认居中）：居中会让长短不一的文案左边缘参差，
+   * 两列对齐的效果就没了。
+   *
+   * 这里能直接写子组件内部类名，是因为整个样式块没有 scoped——不要"顺手"给它加
+   * scoped，也不要改成 deep 穿透语法：非 scoped 下那套语法不被编译，lightningcss 会报错。
+   * 多写一层 .recorder__row 是为了压过组件内 .recorder__capture[data-v-xxx] 的同权重规则，
+   * 不依赖样式注入顺序。
+   */
+  .recorder__row .recorder__capture {
+    justify-content: flex-start;
+  }
+}
+
+.layer-folder-name {
+  display: block;
   font-size: 14px;
+  line-height: 24px;
   color: var(--nt-text-primary);
   flex: 1;
   min-width: 0;
+  /* 必须省略而不是换行：合并成一行后换行会把整行行高顶起来 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 6px;
