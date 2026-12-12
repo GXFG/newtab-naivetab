@@ -31,7 +31,7 @@
 | [config.md](architecture/config.md) | 三层配置、迁移链、主题与缩放的设计取舍 |
 | [storage.md](architecture/storage.md) | 存在哪、压缩阈值、同步冲突、内容指纹 |
 | [messaging.md](architecture/messaging.md) | SW / CS / NewTab 如何通信，三层兜底为何这样分 |
-| [background-modules.md](architecture/background-modules.md) | SW 内部模块、启动顺序、层切换冷却 |
+| [background-modules.md](architecture/background-modules.md) | SW 内部模块、启动顺序、分层 keymap 的重建触发 |
 | [background.md](architecture/background.md) | 背景图来源、双层渲染、幻彩效果 |
 | [setting.md](architecture/setting.md) | 设置面板结构、注册方式、drawerStack |
 | [task.md](architecture/task.md) | 按键与定时任务的分发、优先级、节流 |

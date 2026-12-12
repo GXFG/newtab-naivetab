@@ -18,7 +18,7 @@ interface ParsedBookmarkEntry {
   name?: string
 }
 
-interface ParseBookmarkFolderResult {
+export interface ParseBookmarkFolderResult {
   /** 键位 code → bookmark entry 的映射 */
   entries: ParsedBookmarkEntry[]
 }
@@ -151,7 +151,10 @@ const buildExactKeymap = (
 }
 
 /**
- * 解析指定文件夹，构建键盘 keymap 数据
+ * 解析指定文件夹，构建键盘 keymap 数据（自带 getTree 的单层入口）
+ *
+ * 生产代码走 parseBookmarkFolderFromTree（分层 keymap 一次读树、逐层切分），
+ * 这个包装留给单层调用与测试；别在循环里逐层调用——那会把书签树读 N 遍。
  *
  * @param sourceFolderPath - 数据源文件夹路径（如 "NaiveTab/layer1" 或 "layer1"）
  * @param keyboardLayout - 当前布局的所有键位 code 列表（按渲染顺序）
@@ -161,6 +164,20 @@ export const parseBookmarkFolder = async (
   keyboardLayout: string[],
 ): Promise<ParseBookmarkFolderResult> => {
   const tree = await chrome.bookmarks.getTree()
+  return parseBookmarkFolderFromTree(tree, sourceFolderPath, keyboardLayout)
+}
+
+/**
+ * 同上，但书签树由调用方提供。
+ *
+ * 多层书签需要一次性构建所有层的 keymap：每层单独 getTree() 会把整棵树读 N 遍
+ * （用户书签上千条时这是主要耗时），因此先读一次树再逐层切分。
+ */
+export const parseBookmarkFolderFromTree = (
+  tree: chrome.bookmarks.BookmarkTreeNode[],
+  sourceFolderPath: string,
+  keyboardLayout: string[],
+): ParseBookmarkFolderResult => {
   const sourceFolder = findFolderByPath(tree, sourceFolderPath)
   if (!sourceFolder) {
     return { entries: [] }

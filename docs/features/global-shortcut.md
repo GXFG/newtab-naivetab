@@ -289,8 +289,10 @@ chrome.storage sync key:  naive-tab-keyboardCommand
 | 是否有 Widget | ✅ 有键盘 UI 组件 | ❌ 无 UI，纯配置 | ✅ 有键盘 UI 组件 |
 
 **修饰键冲突处理：命令优先。** 当书签和命令使用相同修饰键掩码或同时开启无修饰键模式时，命令快捷键优先生效，书签被短路。
-- Content Script 端：`hasModifierConflict` 检测，冲突时只发送 `source: 'command'` 消息
+- Content Script 端：`hasCommandBinding` 为真时不再派发书签消息（同一个 `handleKeydown` 里两次匹配，命令先发）
 - newtab 端：`globalShortcutTask` 以 `priority = 0` 注册，`keyboardTask` 为 `10`；`keydownTaskMap` 按 priority 排序（非注册顺序），命令先执行并返回 `true` 阻断后续 task
+
+**冲突提示只按生效值判定。** 设置面板的修饰键冲突走 `shortcut/utils.ts#modifiersCollide`：一方开启 `noModifierMode` 时该方修饰键不占通道（`effectiveModifierMask` 返回 `null`），与另一方的组合键互不冲突，不提示；该模式下修饰键配置行整行隐藏（值保留，关闭模式后恢复）。
 
 **键盘书签 Widget 与命令快捷键冲突：命令优先。** `setupNewtabCommandShortcut()` 把 `globalShortcutTask` 以 `priority = 0` 注册，书签 `keyboardTask` 为 `10`，`keydownTaskMap` 按 priority 排序保证命令先执行。命令匹配成功时返回 `true` 阻断，书签作为兜底处理。
 
@@ -298,13 +300,13 @@ chrome.storage sync key:  naive-tab-keyboardCommand
 
 ## 架构差异说明
 
-书签快捷键和命令快捷键共享 `matchShortcut()` 匹配引擎和 Port 通信通道，但在执行路径、keymap 来源、冷却机制上存在**有意差异**，而非代码重复或遗漏。
+书签快捷键和命令快捷键共享匹配引擎和 Port 通信通道，但在执行路径、keymap 来源上存在**有意差异**，而非代码重复或遗漏。书签走 `matchLayerShortcut()`（多一层"按键属于哪个书签层"的解析），命令仍用 `matchShortcut()`（单一修饰键集合）。
 
 每一条差异的判断依据都记在 ADR 里，本文只列入口，不重复论证：
 
 | 差异 | 决策记录 |
 |------|----------|
-| 书签与命令的 keymap 来源与执行路径不同：命令无 `systemKeymap`、无层切换冷却；CS 端两者都只能靠 `sendMessage` 唤醒 SW，没有本地打开能力 | [ADR 0006](../decisions/0006-shortcut-split-execution-paths.md) |
+| 书签与命令的 keymap 来源与执行路径不同：命令只有一份 keymap，书签按层各一份；CS 端两者都只能靠 `sendMessage` 唤醒 SW，没有本地打开能力 | [ADR 0006](../decisions/0006-shortcut-split-execution-paths.md) |
 | CS 与 newtab 的 keydown 处理代码不抽通用函数 | [ADR 0007](../decisions/0007-no-shared-shortcut-handler.md) |
 | URL 黑名单在 newtab 页面不生效 | 见 `matcher.ts` 中黑名单短路旁的注释 |
 | newtab 端只有 Port 一条路径，不做 sendMessage 降级 | [ADR 0001](../decisions/0001-port-over-sendmessage.md) |

@@ -1,6 +1,6 @@
 # 0006. 快捷键共享匹配引擎，执行路径按数据源分开
 
-- 状态：已采纳
+- 状态：已采纳（下表「冷却机制」一列已随 [0010](0010-per-layer-modifier-keys.md) 失效：分层 keymap 常驻后不再有切层重建，书签侧同样没有冷却）
 - 日期：2026-11-07
 - 相关代码：`src/logic/shortcut/matcher.ts`、`src/contentScripts/index.ts`、`src/logic/shortcut/shortcut-executor.ts`
 

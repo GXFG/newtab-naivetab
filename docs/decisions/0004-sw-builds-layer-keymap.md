@@ -1,6 +1,6 @@
 # 0004. 书签层 keymap 由 SW 原子构建，UI 端只发请求
 
-- 状态：已采纳
+- 状态：已被 [0010](./0010-per-layer-modifier-keys.md) 取代（全层 keymap 常驻后，keymap 与 activeLayer 不再需要原子写入，冷却机制已删除；"切层由 SW 统一写入、UI 只发请求"这条仍然有效，只是写入内容只剩 activeLayer 一个下标）
 - 日期：2026-11-06
 - 相关代码：`src/background/commands/layer-keymap-builder.ts`、`src/background/config/cache.ts`
 

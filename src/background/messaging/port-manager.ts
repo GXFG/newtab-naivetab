@@ -31,14 +31,14 @@ import {
 import { waitInitialized, getIsInitialized } from '../config/init-guard'
 import {
   getCachedKeyboardBookmarkConfig,
+  getCachedKeyboardBookmarkLayers,
   getCachedKeyboardCommandConfig,
-  getCachedSystemKeymap,
-  isInLayerSwitchCooldown,
-  markLayerKeymapBuilding,
-  buildLayerKeymapComplete,
+  getCachedActiveLayer,
+  getCachedSystemKeymapForLayer,
+  getIsKeyboardBookmarkConfigReady,
 } from '../config/cache'
-import { buildAndSaveLayerKeymap } from '../commands/layer-keymap-builder'
 import { sendLayerSwitchToast } from '../messaging/toast'
+import { ACTIVE_LAYER_STORAGE_KEY } from '@/logic/keyboard/keyboard-constants'
 import { BookmarkSource } from '@/common/widget-constants'
 import type {
   TCommandEntry,
@@ -52,6 +52,7 @@ import { getCommandExecEnv } from '@/logic/shortcut/shortcut-command'
 interface PendingKeydown {
   key: string
   source: 'bookmark' | 'command'
+  layerIndex?: number
 }
 
 const pendingMessages = new Map<number, PendingKeydown[]>()
@@ -64,35 +65,48 @@ export const portMap = new Map<number, chrome.runtime.Port>()
 /**
  * 处理 UI 发起的书签层切换请求。
  *
- * 与命令快捷键路径（registry.ts）复用同一套逻辑：
- * markLayerKeymapBuilding → buildAndSaveLayerKeymap → sendLayerSwitchToast
- * 确保原子写入（keymap + activeLayer 一次 set），避免两步写入的中间状态。
+ * 切层只写激活层下标：各层 keymap 已常驻 storage.local，
+ * 新tab/CS 通过 onChanged 同步，不需要 SW 重新解析书签树。
  */
 const handleSwitchBookmarkLayerFromUI = async (layerIndex: number) => {
   log(`UI request to switch bookmark layer to ${layerIndex}`)
   try {
-    markLayerKeymapBuilding()
-    await buildAndSaveLayerKeymap(layerIndex)
+    // 冷启动时这条消息可能早于配置加载到达（pending 阶段不走 waitInitialized）。
+    // 不等就查层配置会读到默认值（层文件夹全空）而误拒，而 newtab 已经乐观切层，
+    // 结果就是"在这个标签页显示 layer2、其他标签页仍按 layer1 响应"。
+    await waitInitialized()
+    // 初始化完成但配置仍未读到（加载超时）时保守拒绝：写入一个可能未配置的层
+    // 会让激活层指向空 keymap，键盘看起来整层失灵，比"没切成"更难排查。
+    if (!getIsKeyboardBookmarkConfigReady()) {
+      log('Skip layer switch: bookmark config not ready')
+      return
+    }
+    // 未配置的层不切换，避免激活层指向空 keymap
+    if (!getCachedKeyboardBookmarkLayers()[layerIndex]?.sourceFolderPath) return
+    await chrome.storage.local.set({ [ACTIVE_LAYER_STORAGE_KEY]: layerIndex })
     sendLayerSwitchToast(layerIndex)
-  } finally {
-    // 无论成功、异常还是提前返回，都必须清除标志位，
-    // 防止 isBuildingLayerKeymap 永久为 true 拦截所有书签快捷键。
-    buildLayerKeymapComplete()
+  } catch (e) {
+    log('Switch bookmark layer error', e)
   }
 }
 
 /**
  * 处理书签快捷键按键事件
+ *
+ * layerIndex 由 CS 按修饰键解析得到；缺省（老版本 CS 消息）时回退到当前激活层。
  */
-const handleBookmarkShortcutKeydown = (key: string, _tabId: number) => {
+const handleBookmarkShortcutKeydown = (
+  key: string,
+  _tabId: number,
+  layerIndex?: number,
+) => {
   const config = getCachedKeyboardBookmarkConfig()
   // isGlobalShortcutEnabled 由 CS 端自行检查后才发送消息，SW 只检查总开关 isEnabled
   if (config.isEnabled === false) return
 
-  const keymap = isInLayerSwitchCooldown()
-    ? {} // 切层冷却期内禁用书签快捷键，避免打开旧层书签
-    : config.source === BookmarkSource.BROWSER
-      ? getCachedSystemKeymap()
+  const keymap =
+    config.source === BookmarkSource.BROWSER
+      ? getCachedSystemKeymapForLayer(layerIndex ?? getCachedActiveLayer())
       : (config.keymap ?? {})
   const entry = keymap[key]
   if (!entry?.url) return
@@ -153,9 +167,10 @@ const processKeydown = (
   source: 'bookmark' | 'command',
   tabId: number,
   execSwCommand: (command: TSwCommandName, tabId: number) => void,
+  layerIndex?: number,
 ) => {
   if (source === 'bookmark') {
-    handleBookmarkShortcutKeydown(key, tabId)
+    handleBookmarkShortcutKeydown(key, tabId, layerIndex)
   } else if (source === 'command') {
     handleCommandShortcutKeydown(key, tabId, execSwCommand)
   } else {
@@ -229,7 +244,11 @@ export const setupPortManager = (
       // 暂存 listener（使用命名箭头函数，后续通过 removeListener 显式移除）
       const pendingHandler = (msg: CsToSwMessage) => {
         if (msg.type === MSG_KEYDOWN) {
-          pendingMessages.get(tabId)!.push({ key: msg.key, source: msg.source })
+          pendingMessages.get(tabId)!.push({
+            key: msg.key,
+            source: msg.source,
+            layerIndex: msg.layerIndex,
+          })
         } else if (msg.type === MSG_SWITCH_BOOKMARK_LAYER_UI) {
           handleSwitchBookmarkLayerFromUI(msg.layerIndex)
         }
@@ -240,15 +259,21 @@ export const setupPortManager = (
         // 处理该 port 的积压消息
         const msgs = pendingMessages.get(tabId)
         if (msgs) {
-          for (const { key, source } of msgs)
-            processKeydown(key, source, tabId, execSwCommand)
+          for (const { key, source, layerIndex } of msgs)
+            processKeydown(key, source, tabId, execSwCommand, layerIndex)
         }
         pendingMessages.delete(tabId)
         // 显式移除暂存 listener，替换为正常处理 listener
         port.onMessage.removeListener(pendingHandler)
         port.onMessage.addListener((msg: CsToSwMessage) => {
           if (msg.type === MSG_KEYDOWN)
-            processKeydown(msg.key, msg.source, tabId, execSwCommand)
+            processKeydown(
+              msg.key,
+              msg.source,
+              tabId,
+              execSwCommand,
+              msg.layerIndex,
+            )
           else if (msg.type === MSG_SWITCH_BOOKMARK_LAYER_UI)
             handleSwitchBookmarkLayerFromUI(msg.layerIndex)
         })
@@ -277,7 +302,13 @@ export const setupPortManager = (
           return
         }
         if (msg.type === MSG_KEYDOWN)
-          processKeydown(msg.key, msg.source, tabId, execSwCommand)
+          processKeydown(
+            msg.key,
+            msg.source,
+            tabId,
+            execSwCommand,
+            msg.layerIndex,
+          )
         else if (msg.type === MSG_SWITCH_BOOKMARK_LAYER_UI)
           handleSwitchBookmarkLayerFromUI(msg.layerIndex)
       })
@@ -299,7 +330,13 @@ export const setupPortManager = (
   chrome.runtime.onMessage.addListener((msg: CsToSwMessage, sender) => {
     if (sender.id !== chrome.runtime.id) return
     if (msg.type === MSG_KEYDOWN && sender.tab?.id) {
-      processKeydown(msg.key, msg.source, sender.tab.id, execSwCommand)
+      processKeydown(
+        msg.key,
+        msg.source,
+        sender.tab.id,
+        execSwCommand,
+        msg.layerIndex,
+      )
     } else if (msg.type === MSG_SWITCH_BOOKMARK_LAYER_UI) {
       handleSwitchBookmarkLayerFromUI(msg.layerIndex)
     }

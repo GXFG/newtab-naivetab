@@ -19,6 +19,7 @@ import {
 } from './messaging/port-manager'
 import { initLayerToast } from './messaging/toast'
 import { execSwCommand } from './commands/registry'
+import { setupKeymapWatchers } from './commands/layer-keymap-builder'
 import { registerRecentTab } from './commands/handlers'
 import { registerSWErrorHandler } from '@/logic/utils/errorHandler'
 
@@ -34,6 +35,11 @@ initLayerToast(portMap)
 
 // ── 注册 Port 连接管理与消息处理 listener ──────────────────────────────────
 setupPortManager(execSwCommand)
+
+// ── 分层 keymap 重建监听 ──────────────────────────────────────────────────
+// 各层 keymap 常驻 storage.local，切层不再重建，因此书签变更/配置变更
+// 必须由 SW 主动监听重建，否则改动要等到下次切层才生效。
+setupKeymapWatchers()
 
 // ── 最近标签页追踪 ──────────────────────────────────────────────────────
 chrome.tabs.onActivated.addListener((activeInfo) => {

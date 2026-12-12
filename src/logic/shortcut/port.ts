@@ -4,7 +4,7 @@
  *   避免 SW 端 portMap 覆盖。提供 getSharedPort() 单例和 isSwReady() 状态检测，
  *   内置指数退避自动重连。
  * @dependencies types/messages.ts（MSG_INIT_COMPLETE）
- * @consumers shortcut/matcher.ts、shortcut/shortcut-executor.ts、contentScripts/index.ts
+ * @consumers shortcut/shortcut-executor.ts
  * @see docs/features/global-shortcut.md
  * @see docs/architecture/messaging.md
  */

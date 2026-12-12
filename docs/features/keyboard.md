@@ -126,7 +126,7 @@ getKeycapWidthValue(code) // custom[code]?.size ?? KEYBOARD_CODE_TO_DEFAULT_CONF
 
 ### 键盘 Widget 屏蔽的按键
 
-修饰键（Shift、Ctrl、Meta、Alt）与 Space 没有键位事件或由系统接管，这些键透传给浏览器默认行为。Fn 键帽真实存在、允许绑定，但浏览器不产生 `Fn` 的 KeyboardEvent，书签只能鼠标点击触发。`parseBookmarkFolder` 的键位白名单分两处，**两份都必须覆盖渲染虚拟码（Fn / SpaceSplit1 / SpaceSplit2）**：newtab 前端解析用当前布局键位列表（天然包含这些键帽）；SW 端切层构建 keymap 用 `KEYMAP_PARSE_CODES`（`ALL_KEYBOARD_CODES` + `VIRTUAL_KEY_CODES`）。SW 写出的 keymap 会整份覆盖 newtab 的 `state.systemKeymap`（收到 storage 变更只替换、不重解析），白名单漏掉虚拟码就会表现为「切层后 SpaceSplit 键帽上的书签消失，只剩标准 Space」。
+修饰键（Shift、Ctrl、Meta、Alt）与 Space 没有键位事件或由系统接管，这些键透传给浏览器默认行为。Fn 键帽真实存在、允许绑定，但浏览器不产生 `Fn` 的 KeyboardEvent，书签只能鼠标点击触发。书签键位白名单只有一处：`KEYMAP_PARSE_CODES`（`ALL_KEYBOARD_CODES` + `VIRTUAL_KEY_CODES`，见 `keyboard-constants.ts`），SW 与 newtab 共用 `buildLayerKeymaps()` 构建分层 keymap，两端解析结果天然一致。白名单必须包含渲染虚拟码（Fn / SpaceSplit1 / SpaceSplit2），否则这些键帽上的书签会从 keymap 里消失。keymap 是「整份覆盖」语义：收到 storage 变更的一端只替换 `state.systemKeymaps`、不重新解析，所以白名单漏键表现为键帽书签凭空消失。
 
 ---
 

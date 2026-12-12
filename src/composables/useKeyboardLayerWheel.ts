@@ -1,6 +1,9 @@
-import { computed } from 'vue'
-import { localConfig } from '@/logic/config/state'
-import { cachedActiveLayer, switchLayer } from '@/logic/keyboard/bookmark-state'
+import {
+  cachedActiveLayer,
+  configuredLayerIndexes,
+  switchLayer,
+} from '@/logic/keyboard/bookmark-state'
+import { nextConfiguredLayer } from '@/logic/keyboard/layer-matcher'
 
 /**
  * 键盘滚轮切换书签层。
@@ -12,19 +15,13 @@ import { cachedActiveLayer, switchLayer } from '@/logic/keyboard/bookmark-state'
  * 通过 |deltaY| > |deltaX| 过滤横向手势。
  */
 export function useKeyboardLayerWheel() {
-  const configuredLayers = computed(() => {
-    const { layers } = localConfig.keyboardBookmark
-    return layers
-      .map((l, i) => ({ index: i, path: l.sourceFolderPath || '' }))
-      .filter((l) => l.path)
-  })
-
   let lastSign = 0
   let switched = false
   let endTimer: ReturnType<typeof setTimeout> | null = null
 
   const handleWheel = (e: WheelEvent) => {
-    if (configuredLayers.value.length <= 1) return
+    const configured = configuredLayerIndexes.value
+    if (configured.length <= 1) return
 
     // 忽略横向手势
     if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
@@ -51,14 +48,12 @@ export function useKeyboardLayerWheel() {
     // 同向已切过 → 忽略
     if (switched) return
 
-    const configured = configuredLayers.value.map((l) => l.index)
-    const pos = configured.indexOf(cachedActiveLayer.value)
-    if (pos === -1) return
-
-    const next =
-      currentSign > 0
-        ? configured[(pos + 1) % configured.length]
-        : configured[(pos - 1 + configured.length) % configured.length]
+    const next = nextConfiguredLayer(
+      configured,
+      cachedActiveLayer.value,
+      currentSign > 0 ? 1 : -1,
+    )
+    if (next === null) return
 
     switchLayer(next)
     switched = true

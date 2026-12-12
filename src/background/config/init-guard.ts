@@ -2,14 +2,14 @@
  * Background Service Worker 启动编排
  *
  * 管理配置加载完成后才允许快捷键处理的状态守卫。
- * `waitInitialized()` 等待 keyboardBookmark + keyboardCommand + systemKeymap
- * 三个配置都加载完成后标记 `isInitialized = true`，防止冷启动期间读到空 keymap。
+ * `waitInitialized()` 等待 keyboardBookmark + keyboardCommand + 分层 keymap/激活层
+ * 都加载完成后标记 `isInitialized = true`，防止冷启动期间读到空 keymap。
  */
 
 import {
   loadAndCacheKeyboardBookmarkConfig,
   loadAndCacheKeyboardCommandConfig,
-  loadAndCacheSystemKeymap,
+  loadAndCacheSystemKeymaps,
 } from './cache'
 
 const INIT_TIMEOUT_MS = 10000
@@ -23,7 +23,7 @@ export const waitInitialized = (): Promise<void> => {
   initPromise = Promise.all([
     loadAndCacheKeyboardBookmarkConfig(),
     loadAndCacheKeyboardCommandConfig(),
-    loadAndCacheSystemKeymap(),
+    loadAndCacheSystemKeymaps(),
   ])
     .then(() => {
       isInitialized = true

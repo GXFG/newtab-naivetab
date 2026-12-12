@@ -5,8 +5,11 @@ import {
   buildModifierKeys,
   formatModifierKeys,
   toModifierMask,
+  effectiveModifierMask,
+  modifiersCollide,
   isInInputElement,
 } from '@/logic/shortcut/utils'
+import type { TShortcutModifier } from '@/logic/shortcut/utils'
 import { matchShortcut } from '@/logic/shortcut/matcher'
 
 describe('normalizeDomain', () => {
@@ -198,6 +201,75 @@ describe('toModifierMask', () => {
     expect(toModifierMask(['alt', 'shift'])).toBe(
       toModifierMask(['shift', 'alt']),
     )
+  })
+})
+
+describe('effectiveModifierMask', () => {
+  it('returns mask for normal config', () => {
+    expect(effectiveModifierMask(['shift', 'alt'])).toBe(6)
+    expect(effectiveModifierMask(['ctrl'], false)).toBe(1)
+  })
+
+  it('returns null when noModifierMode is on, ignoring stored modifiers', () => {
+    // 值仍在配置里（关闭模式后恢复生效），但当前不占通道
+    expect(effectiveModifierMask(['shift', 'alt'], true)).toBeNull()
+    expect(effectiveModifierMask(['ctrl'], true)).toBeNull()
+  })
+
+  it('returns null for empty or undefined modifiers', () => {
+    expect(effectiveModifierMask([])).toBeNull()
+    expect(effectiveModifierMask(undefined)).toBeNull()
+  })
+})
+
+describe('modifiersCollide', () => {
+  it('returns true when both sides use the same effective mask', () => {
+    expect(
+      modifiersCollide(
+        { modifiers: ['shift', 'alt'] },
+        { modifiers: ['alt', 'shift'] },
+      ),
+    ).toBe(true)
+  })
+
+  it('returns false when masks differ', () => {
+    expect(
+      modifiersCollide({ modifiers: ['shift', 'alt'] }, { modifiers: ['alt'] }),
+    ).toBe(false)
+  })
+
+  it('is symmetric', () => {
+    const a = { modifiers: ['alt'] as TShortcutModifier[] }
+    const b = { modifiers: ['ctrl', 'alt'] as TShortcutModifier[] }
+    expect(modifiersCollide(a, b)).toBe(modifiersCollide(b, a))
+  })
+
+  it('returns false when either side is in noModifierMode', () => {
+    // 无修饰键模式与组合键是两条互斥通道，不同通道永不冲突
+    expect(
+      modifiersCollide(
+        { modifiers: ['shift', 'alt'], noModifierMode: true },
+        { modifiers: ['shift', 'alt'] },
+      ),
+    ).toBe(false)
+    expect(
+      modifiersCollide(
+        { modifiers: ['shift', 'alt'] },
+        { modifiers: ['shift', 'alt'], noModifierMode: true },
+      ),
+    ).toBe(false)
+    expect(
+      modifiersCollide(
+        { modifiers: ['shift', 'alt'], noModifierMode: true },
+        { modifiers: ['shift', 'alt'], noModifierMode: true },
+      ),
+    ).toBe(false)
+  })
+
+  it('returns false when either side has no modifiers configured', () => {
+    expect(modifiersCollide({ modifiers: [] }, { modifiers: [] })).toBe(false)
+    expect(modifiersCollide({}, { modifiers: ['alt'] })).toBe(false)
+    expect(modifiersCollide({ modifiers: ['alt'] }, {})).toBe(false)
   })
 })
 

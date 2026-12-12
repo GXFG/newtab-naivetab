@@ -269,8 +269,10 @@ export const KEYBOARD_CODE_TO_DEFAULT_CONFIG: Record<
   NumpadDecimal: { label: '.', textAlign: 'center', size: 1 },
 }
 
-// chrome.storage.local 的 key，用于跨上下文（CS/SW/newtab）共享 source=1 的 keymap
-export const SYSTEM_KEYMAP_STORAGE_KEY = 'naive-tab-systemKeymap'
+// chrome.storage.local 的 key，用于跨上下文（CS/SW/newtab）共享 source=1 的分层 keymap。
+// 结构为 { [layerIndex]: { [keyCode]: entry } }：所有已配置层的 keymap 同时常驻，
+// 这样按下某层的修饰键组合可以直接打开该层书签，不需要先切层重建。
+export const SYSTEM_KEYMAPS_STORAGE_KEY = 'naive-tab-systemKeymaps'
 
 // chrome.storage.local 的 key，用于设备级持久化当前激活的书签层索引（不同步）
 export const ACTIVE_LAYER_STORAGE_KEY = 'naive-tab-activeLayer'
@@ -414,21 +416,25 @@ export const ALL_KEYBOARD_CODES = [
  * 渲染虚拟码：布局里真实存在键帽、可绑定书签，但浏览器永远不会派发对应的
  * KeyboardEvent（空格永远是 'Space'，Fn 由系统/固件消费），只能鼠标点击触发。
  *
- * 它们的绑定同样必须进 keymap：SW 切层重建的 keymap 是「整份覆盖」——newtab 端
- * 收到 storage 变更只替换 state.systemKeymap，不会用布局列表重解析（bookmark-state.ts），
- * 所以这里漏掉谁，那个键帽的书签在切层后就会凭空消失。
+ * 它们的绑定同样必须进 keymap：SW 重建的分层 keymap 是「整份覆盖」——newtab 端
+ * 收到 storage 变更只替换 state.systemKeymaps，不会用布局列表重解析（bookmark-state.ts），
+ * 所以这里漏掉谁，那个键帽的书签在重建后就会凭空消失。
  */
 export const VIRTUAL_KEY_CODES = ['Fn', 'SpaceSplit1', 'SpaceSplit2']
 
 /**
- * SW 端切层构建 keymap 时传给 parseBookmarkFolder 的键位白名单：
- * 标准键码 + 渲染虚拟码。newtab 前端解析不用此列表，用当前布局的键位列表。
+ * SW / newtab 构建分层 keymap 时传给 parseBookmarkFolderFromTree 的键位白名单：
+ * 标准键码 + 渲染虚拟码。
  */
 export const KEYMAP_PARSE_CODES = [...ALL_KEYBOARD_CODES, ...VIRTUAL_KEY_CODES]
 
 /**
  * 允许作为快捷键主键的按键 code（ALL_KEYBOARD_CODES 的子集）。
  * 排除修饰键（Shift/Ctrl/Alt/Meta）和有浏览器默认行为的特殊键（Escape/Tab/Enter 等）。
+ *
+ * 必须覆盖所有「键帽可绑 + 能产生 keydown」的真实键：漏掉一个就会出现
+ * 「键帽上显示着书签、按键盘却永远没反应」。Fn / SpaceSplit1-2 不在此列
+ * 是因为它们没有对应的 KeyboardEvent，只能鼠标点击。
  */
 export const ALLOWED_MAIN_KEYS = [
   'KeyA',
@@ -507,6 +513,10 @@ export const ALLOWED_MAIN_KEYS = [
   'F10',
   'F11',
   'F12',
+  'F13',
+  'F14',
+  'F15',
+  'F16',
   'ArrowLeft',
   'ArrowRight',
   'ArrowUp',

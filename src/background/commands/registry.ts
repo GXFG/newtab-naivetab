@@ -34,13 +34,10 @@ import {
   goHome,
 } from './handlers'
 import type { TSwCommandName } from '@/logic/shortcut/shortcut-command'
-import { buildAndSaveLayerKeymap } from './layer-keymap-builder'
-import {
-  getCachedKeyboardBookmarkLayers,
-  markLayerKeymapBuilding,
-} from '../config/cache'
+import { getCachedKeyboardBookmarkLayers } from '../config/cache'
 import { sendLayerSwitchToast } from '../messaging/toast'
 import { ACTIVE_LAYER_STORAGE_KEY } from '@/logic/keyboard/keyboard-constants'
+import { nextConfiguredLayer } from '@/logic/keyboard/layer-matcher'
 
 /**
  * 单命令 handler 签名。
@@ -233,16 +230,14 @@ const lastUsedTabCmd = (tabId: number) => {
 /**
  * 书签层切换命令 handler 工厂。
  *
- * 为什么需要先调用 markLayerKeymapBuilding()：
- * buildAndSaveLayerKeymap() 是 async，内部 await parseBookmarkFolder() 会读取
- * chrome.bookmarks 树（可能数百 ms）。在此期间如果用户按下书签快捷键，
- * 会读到旧的 cachedSystemKeymap（onChanged 尚未触发）。
- * markLayerKeymapBuilding() 在命令触发时立即设置标志位，
- * 确保整个异步期间书签快捷键被正确拦截。
+ * 只写激活层下标：各层 keymap 已常驻 storage.local，切层不再需要解析书签树，
+ * 因此不存在"重建期间读到旧 keymap"的窗口（旧的冷却标志已随之删除）。
  */
 const switchBookmarkLayer = (layerIndex: number) => async (_tabId: number) => {
-  markLayerKeymapBuilding()
-  await buildAndSaveLayerKeymap(layerIndex)
+  // 未配置书签文件夹的层不切换：否则激活层会指向一个空 keymap，
+  // 键盘看起来"整层失灵"，用户也无从修复
+  if (!getCachedKeyboardBookmarkLayers()[layerIndex]?.sourceFolderPath) return
+  await chrome.storage.local.set({ [ACTIVE_LAYER_STORAGE_KEY]: layerIndex })
   sendLayerSwitchToast(layerIndex)
 }
 
@@ -267,11 +262,10 @@ const cycleBookmarkLayers = async (_tabId: number) => {
     typeof result[ACTIVE_LAYER_STORAGE_KEY] === 'number'
       ? result[ACTIVE_LAYER_STORAGE_KEY]
       : 0
-  const pos = configured.indexOf(current)
-  const next = configured[(pos + 1) % configured.length]
+  // 激活层不在已配置列表里（脏数据）时回退到第一个已配置层
+  const next = nextConfiguredLayer(configured, current, 1) ?? configured[0]
 
-  markLayerKeymapBuilding()
-  await buildAndSaveLayerKeymap(next)
+  await chrome.storage.local.set({ [ACTIVE_LAYER_STORAGE_KEY]: next })
   sendLayerSwitchToast(next)
 }
 

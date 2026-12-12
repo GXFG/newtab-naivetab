@@ -68,21 +68,22 @@ interface BookmarkItem {
   isEnabled: true,                            // 总开关（newtab + CS）
   isGlobalShortcutEnabled: true,              // CS 端开关（关闭后仅 newtab 可用）
   shortcutInInputElement: true,               // 输入框内是否触发
-  globalShortcutModifiers: ['alt'],           // 修饰键
+  globalShortcutModifiers: ['alt'],           // 共用模式下的修饰键
+  perLayerModifiers: false,                   // 每层独立修饰键开关
   urlBlacklist: string[],                     // URL 黑名单
   isNewTabOpen: false,                        // 始终在新标签页打开
   layers: [                                   // source=1 时最多 4 层，每层绑定一个浏览器书签文件夹
-    { sourceFolderPath: 'layer1' },
-    { sourceFolderPath: '' },
-    { sourceFolderPath: '' },
-    { sourceFolderPath: '' },
+    { sourceFolderPath: 'layer1', modifiers: ['alt'] },  // modifiers 仅 perLayerModifiers=true 时生效
+    { sourceFolderPath: '', modifiers: [] },
+    { sourceFolderPath: '', modifiers: [] },
+    { sourceFolderPath: '', modifiers: [] },
   ],
   keymap: Record<string, TBookmarkEntry>,     // key code → {url, name?}
   layout: { ... }                             // 页面位置
 }
 ```
 
-**PRESERVE_FIELDS** = `['source', 'isEnabled', 'isGlobalShortcutEnabled', 'noModifierMode', 'shortcutInInputElement', 'globalShortcutModifiers', 'urlBlacklist', 'keymap', 'layers']` — 快速重置时保护用户数据。
+**PRESERVE_FIELDS** = `['source', 'isEnabled', 'isGlobalShortcutEnabled', 'noModifierMode', 'perLayerModifiers', 'shortcutInInputElement', 'globalShortcutModifiers', 'urlBlacklist', 'keymap', 'layers']` — 快速重置时保护用户数据。
 
 ---
 
@@ -167,7 +168,26 @@ interface BookmarkItem {
 
 ### source = 1（浏览器书签驱动）
 
-用户通过在书签管理器中维护一个**专用文件夹**（默认 `NaiveTab`，可自定义）来控制键盘展示。支持**多层书签**：最多 4 层，每层绑定一个独立的浏览器书签文件夹，通过全局命令快捷键（`switchBookmarkLayer1-4`）切换。层激活状态（`activeLayer`）设备级持久化（`chrome.storage.local`），不云同步；`layers` 配置跨设备同步（`chrome.storage.sync`）。
+#### 书签层
+
+用户通过在书签管理器中维护一个**专用文件夹**（默认 `NaiveTab`，可自定义）来控制键盘展示。支持**多层书签**：最多 4 层，每层绑定一个独立的浏览器书签文件夹。层切换由鼠标滚轮/侧键、`switchBookmarkLayer1-4` 命令完成；层激活状态（`activeLayer`）设备级持久化（`chrome.storage.local`），不云同步；`layers` 配置跨设备同步（`chrome.storage.sync`）。
+
+**每层可以有自己的修饰键**（`keyboardBookmark.perLayerModifiers`，默认关闭）：
+
+| 模式 | 语义 |
+|---|---|
+| 关闭（默认） | 所有层共用 `globalShortcutModifiers`，按键作用于**当前显示层** |
+| 打开 | 每层配自己的修饰键，按键直接打开**该层**书签，与当前显示层无关；未分配修饰键的层键盘不响应 |
+
+`noModifierMode` 优先于分层修饰键：没有修饰键就没有选层依据，该模式下按键恒定作用于当前激活层，分层组合键不触发（设置面板会隐藏修饰键配置行并给出提示，配置值保留，关闭模式后恢复）。
+
+修饰键按位掩码**精确相等**匹配（`layer-matcher.ts`）：`Alt`、`Alt+Shift`、`Ctrl+Alt+Shift` 三种组合互不干扰，但少按/多按一个修饰键就不会命中任何层。设置面板会标出重复修饰键（只有层序号最小的生效）与和指令键盘冲突的层。
+
+冲突判定只比较**当前生效**的修饰键（`shortcut/utils.ts#modifiersCollide`）：任一方开启 `noModifierMode` 时该方修饰键不占通道，两者是互斥的两条通道（无修饰键 / 组合键），不会互相抢键，因此不提示冲突。
+
+全部分层的 keymap 同时常驻 `chrome.storage.local`，所以切层只写一个下标、不重建 keymap，也不存在"切层瞬间读到旧层"的窗口。
+
+键盘 UI 只渲染当前显示层（键帽名/图标取激活层），因此**跨层触发不做键帽高亮**：高亮激活层的同名键会与真正打开的书签不符。
 
 书签名以 `[标准Code]` 前缀精确绑定到对应键位：
 
@@ -208,11 +228,10 @@ interface BookmarkItem {
 #### 解析流程
 
 ```
-chrome.bookmarks.getTree()
+chrome.bookmarks.getTree()   ← 所有层共用这一次读取
     │
     ▼
-1. 根据当前 activeLayer 获取 layers[cachedActiveLayer].sourceFolderPath
-   （统一通过 getCurrentLayerFolderTitle() 获取，降级默认值 'layer1'）
+1. 逐层取 layers[i].sourceFolderPath（未配置的层跳过）
    │
    ▼
 2. 深度优先遍历所有子节点
@@ -222,7 +241,7 @@ chrome.bookmarks.getTree()
       └─ 有 [X] 前缀 → 精确绑定到对应键位；无前缀 → 忽略
    │
    ▼
-3. 生成 systemKeymap（内存） + 写入 chrome.storage.local（供 CS/SW 跨上下文共享） + 写入 localStorage（供 newtab 首屏同步读取，避免异步 API 导致键帽空白）
+3. 生成 { [层索引]: keymap }（内存）+ 写入 chrome.storage.local（供 CS/SW 跨上下文共享） + 写入 localStorage（供 newtab 首屏同步读取，避免异步 API 导致键帽空白）
 ```
 
 #### 首次安装自动初始化
@@ -238,9 +257,15 @@ chrome.bookmarks.getTree()
 
 #### 全局快捷键（source=1）
 
-keymap 存储在 `chrome.storage.local`（key: `SYSTEM_KEYMAP_STORAGE_KEY`，定义于 `src/logic/keyboard/keyboard-constants.ts`），不触发云同步。SW 和 CS 根据 `config.source === 1` 决定读取 `systemKeymap` 而非 `keymap`。
+分层 keymap 存储在 `chrome.storage.local`（key: `SYSTEM_KEYMAPS_STORAGE_KEY`，定义于 `src/logic/keyboard/keyboard-constants.ts`），结构为 `{ [层索引]: keymap }`，不触发云同步。SW 和 CS 根据 `config.source === 1` 决定读取 `systemKeymaps` 而非 `keymap`。
 
-newtab 页面额外维护一份 `localStorage` 缓存：模块加载时同步读取（避免 `chrome.storage.local.get` 异步导致首屏空白），每次 `systemKeymap` 变更时同步刷新。详见 `src/logic/keyboard/bookmark-state.ts` 中的 `persistKeymapToLocal` 和模块顶层读取逻辑。
+按键解析链路：`matchLayerShortcut`（`src/logic/shortcut/matcher.ts`）过滤重复按键/输入框/黑名单后，交给 `resolveBookmarkLayer`（`src/logic/keyboard/layer-matcher.ts`）算出目标层，再查该层 keymap。CS 把 `layerIndex` 随按键消息发给 SW，SW 按层开标签页；缺 `layerIndex` 的老消息回退到当前激活层。
+
+keymap 重建时机：SW 启动时若 storage 无数据、书签发生任何变更（`onCreated/onRemoved/onChanged/onMoved/onChildrenReordered`，300ms 防抖）、`keyboardBookmark` 配置变更。重建不写空结果覆盖旧数据——解析异常时保留上一次的 keymap。
+
+写入方有两个，但内容等价：除 SW 外，newtab 在页面聚焦/可见、`initKeyboardData`、Popup 打开、设置面板改层配置与书签编辑后都会调 `getSystemBookmarkForKeyboard()`，用同一份 `buildLayerKeymaps()` 重建并整份写入。不构成回环——SW 只监听 sync 配置变更与书签事件，不监听 `storage.local` 的这份 keymap。
+
+newtab 页面额外维护一份 `localStorage` 缓存：模块加载时同步读取（避免 `chrome.storage.local.get` 异步导致首屏空白），每次 `systemKeymaps` 变更时同步刷新。详见 `src/logic/keyboard/bookmark-state.ts` 中的 `persistKeymapToLocal` 和模块顶层读取逻辑。
 
 #### 模式切换行为
 
@@ -285,6 +310,10 @@ Service Worker 无法使用 Vue 响应式，维护纯对象缓存：
 ```ts
 getCachedKeyboardBookmarkConfig()        // ~0ms 读取，无需解压
 loadAndCacheKeyboardBookmarkConfig()     // 启动加载，5s 超时
+getIsKeyboardBookmarkConfigReady()       // 配置是否真的读到了：读取失败时 cache 停在默认值
+getCachedKeyboardBookmarkLayers()        // 层配置（source=1 重建 keymap 用）
+getCachedSystemKeymapForLayer(layerIndex) // 分层 keymap 按层取
+getCachedActiveLayer()                   // 激活层，共用模式下按键作用于它
 ```
 
 通过 `chrome.storage.onChanged` 监听器自动更新缓存。
@@ -294,11 +323,12 @@ loadAndCacheKeyboardBookmarkConfig()     // 启动加载，5s 超时
 ## 后台脚本书签快捷键（`src/background/messaging/port-manager.ts`）
 
 ```ts
-handleBookmarkShortcutKeydown(key: string, _tabId: number): void
+handleBookmarkShortcutKeydown(key: string, _tabId: number, layerIndex?: number): void
   1. 读取缓存配置（无 I/O）
   2. 检查 isEnabled（SW 端只检查总开关，isGlobalShortcutEnabled 由 CS 端负责拦截）
-  3. 查找 keymap[key].url
-  4. chrome.tabs.create({ url: padUrlHttps(entry.url) })
+  3. source=1 时取该层 keymap（layerIndex 由 CS 解析，缺省回退当前激活层）；source=2 用 config.keymap
+  4. 查找 keymap[key].url
+  5. chrome.tabs.create({ url: padUrlHttps(entry.url) })
 ```
 
 **冷启动保护：** SW 冷启动期间（配置未加载前），keydown 消息排队在 `pendingMessages` 中，`waitInitialized()` 完成后处理。

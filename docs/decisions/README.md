@@ -61,3 +61,4 @@ ADR 的价值在**少而重**，不在齐全。绝大多数"为什么"应该写�
 | [0006](0006-shortcut-split-execution-paths.md) | 快捷键共享匹配引擎，执行路径按数据源分开 |
 | [0007](0007-no-shared-shortcut-handler.md) | CS 与 newtab 的快捷键处理不抽通用函数 |
 | [0009](0009-calendar-runtime-subscription.md) | 节假日日历运行时订阅，不打包进扩展 |
+| [0010](0010-per-layer-modifier-keys.md) | 书签层每层独立修饰键 + 全层 keymap 常驻，删除切层冷却 |
